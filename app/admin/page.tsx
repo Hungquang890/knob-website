@@ -1,0 +1,564 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+import { Badge } from '@/components/ui/badge'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  FileText,
+  PlusCircle,
+  Trash2,
+  Upload,
+  Lock,
+  CheckSquare,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react'
+
+interface Post {
+  id: string
+  title: string
+  category: string
+  is_internal: boolean
+  require_ack: boolean
+  created_at: string
+  ack_count?: number
+}
+
+interface DocumentItem {
+  id: string
+  title: string
+  file_url: string
+  school_year: string
+  category: string
+  created_at: string
+}
+
+export default function AdminPage() {
+  const supabase = createClient()
+  const router = useRouter()
+
+  const [loadingAuth, setLoadingAuth] = useState(true)
+
+  // State quản lý Bài viết / Thông báo
+  const [posts, setPosts] = useState<Post[]>([])
+  const [title, setTitle] = useState('')
+  const [category, setCategory] = useState('announcement')
+  const [content, setContent] = useState('')
+  const [isInternal, setIsInternal] = useState(false)
+  const [requireAck, setRequireAck] = useState(false)
+  const [submittingPost, setSubmittingPost] = useState(false)
+
+  // State quản lý Tài liệu
+  const [documents, setDocuments] = useState<DocumentItem[]>([])
+  const [docTitle, setDocTitle] = useState('')
+  const [docSchoolYear, setDocSchoolYear] = useState('2026-2027')
+  const [docCategory, setDocCategory] = useState('Biểu mẫu')
+  const [docFile, setDocFile] = useState<File | null>(null)
+  const [uploadingDoc, setUploadingDoc] = useState(false)
+
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    const initAdmin = async () => {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+
+      if (!user) {
+        router.push('/login')
+        return
+      }
+
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single()
+
+      if (profile?.role !== 'admin') {
+        router.push('/')
+        return
+      }
+
+      setLoadingAuth(false)
+      fetchPosts()
+      fetchDocuments()
+    }
+
+    initAdmin()
+  }, [supabase, router])
+
+  const fetchPosts = async () => {
+    const { data } = await supabase
+      .from('posts')
+      .select('id, title, category, is_internal, require_ack, created_at, post_acknowledgments(count)')
+      .order('created_at', { ascending: false })
+
+    if (data) {
+      const formatted = data.map((p: any) => ({
+        ...p,
+        ack_count: p.post_acknowledgments?.[0]?.count || 0,
+      }))
+      setPosts(formatted)
+    }
+  }
+
+  const fetchDocuments = async () => {
+    const { data } = await supabase
+      .from('documents')
+      .select('id, title, file_url, school_year, category, created_at')
+      .order('created_at', { ascending: false })
+    if (data) setDocuments(data)
+  }
+
+  // Đăng bài viết / thông báo mới
+  const handleCreatePost = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSubmittingPost(true)
+    setMessage(null)
+
+    const autoSlug = `${title
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '')}-${Date.now()}`
+
+    const { error } = await supabase.from('posts').insert({
+      title: title.trim(),
+      slug: autoSlug,
+      category,
+      content: content.trim(),
+      is_internal: isInternal,
+      require_ack: requireAck,
+    })
+
+    if (error) {
+      setMessage({ type: 'error', text: `Lỗi đăng bài: ${error.message}` })
+    } else {
+      setMessage({ type: 'success', text: 'Đã đăng bài viết / thông báo thành công!' })
+      setTitle('')
+      setContent('')
+      setIsInternal(false)
+      setRequireAck(false)
+      fetchPosts()
+    }
+    setSubmittingPost(false)
+  }
+
+  const handleDeletePost = async (id: string) => {
+    if (!confirm('Bạn có chắc chắn muốn xóa bài viết này?')) return
+    const { error } = await supabase.from('posts').delete().eq('id', id)
+    if (!error) {
+      fetchPosts()
+      setMessage({ type: 'success', text: 'Đã xóa bài viết.' })
+    }
+  }
+
+  // Upload Tài liệu lên Supabase Storage
+  const handleUploadDocument = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!docFile) return
+    setUploadingDoc(true)
+    setMessage(null)
+
+    const fileExt = docFile.name.split('.').pop()
+    const fileName = `${Date.now()}.${fileExt}`
+
+    const { error: uploadError } = await supabase.storage
+      .from('documents')
+      .upload(fileName, docFile)
+
+    if (uploadError) {
+      setMessage({ type: 'error', text: `Lỗi tải file lên Storage: ${uploadError.message}` })
+      setUploadingDoc(false)
+      return
+    }
+
+    const { data: publicUrlData } = supabase.storage
+      .from('documents')
+      .getPublicUrl(fileName)
+
+    const { error: dbError } = await supabase.from('documents').insert({
+      title: docTitle.trim(),
+      file_url: publicUrlData.publicUrl,
+      school_year: docSchoolYear.trim(),
+      category: docCategory,
+    })
+
+    if (dbError) {
+      setMessage({ type: 'error', text: `Lỗi lưu thông tin tài liệu: ${dbError.message}` })
+    } else {
+      setMessage({ type: 'success', text: 'Đã tải lên tài liệu mới thành công!' })
+      setDocTitle('')
+      setDocFile(null)
+      fetchDocuments()
+    }
+    setUploadingDoc(false)
+  }
+
+  const handleDeleteDocument = async (id: string) => {
+    if (!confirm('Xóa tài liệu này khỏi danh sách?')) return
+    const { error } = await supabase.from('documents').delete().eq('id', id)
+    if (!error) {
+      fetchDocuments()
+      setMessage({ type: 'success', text: 'Đã xóa tài liệu.' })
+    }
+  }
+
+  if (loadingAuth) {
+    return (
+      <div className="container mx-auto px-4 py-12 text-center text-slate-500">
+        Đang kiểm tra quyền quản trị...
+      </div>
+    )
+  }
+
+  return (
+    <div className="container mx-auto px-4 py-8 max-w-5xl space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Bảng điều khiển Quản trị CLB KNOB</h1>
+        <p className="text-sm text-slate-500">
+          Quản lý thông báo công khai, thông báo nội bộ 45 Chi đoàn và kho tài liệu Đoàn trường
+        </p>
+      </div>
+
+      {message && (
+        <div
+          className={`p-3.5 rounded-lg border flex items-center gap-2 text-sm ${
+            message.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              : 'bg-red-50 border-red-200 text-red-600'
+          }`}
+        >
+          {message.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{message.text}</span>
+        </div>
+      )}
+
+      <Tabs defaultValue="posts" className="w-full">
+        <TabsList className="grid w-full max-w-md grid-cols-2">
+          <TabsTrigger value="posts">Bài viết & Thông báo</TabsTrigger>
+          <TabsTrigger value="documents">Kho tài liệu Đoàn trường</TabsTrigger>
+        </TabsList>
+
+        {/* TAB 1: QUẢN LÝ BÀI VIẾT */}
+        <TabsContent value="posts" className="space-y-6 mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <PlusCircle className="w-5 h-5 text-blue-600" />
+                Đăng thông báo / Sự kiện / Tin tức mới
+              </CardTitle>
+              <CardDescription>
+                Có thể thiết lập chế độ nội bộ hoặc yêu cầu các Chi đoàn xác nhận đã đọc
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleCreatePost} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="md:col-span-2 space-y-2">
+                    <Label htmlFor="title">Tiêu đề bài viết</Label>
+                    <Input
+                      id="title"
+                      placeholder="VD: Thông báo họp Bí thư các Chi đoàn triển khai tháng Thanh niên..."
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Chuyên mục</Label>
+                    <Select value={category} onValueChange={(val) => val && setCategory(val)}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Chọn chuyên mục" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="announcement">Thông báo Đoàn trường</SelectItem>
+                        <SelectItem value="event">Sự kiện CLB KNOB</SelectItem>
+                        <SelectItem value="news">Tin tức & Điểm thi đua</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="content">Nội dung chi tiết</Label>
+                  <Textarea
+                    id="content"
+                    rows={6}
+                    placeholder="Nhập nội dung thông báo, thời gian, địa điểm, yêu cầu đối với các Chi đoàn..."
+                    value={content}
+                    onChange={(e) => setContent(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t">
+                  <div className="flex flex-wrap items-center gap-5">
+                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isInternal}
+                        onChange={(e) => setIsInternal(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <Lock className="w-4 h-4 text-amber-600" />
+                      <span>Thông báo nội bộ (Chỉ Chi đoàn đăng nhập mới thấy)</span>
+                    </label>
+
+                    <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={requireAck}
+                        onChange={(e) => setRequireAck(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <CheckSquare className="w-4 h-4 text-emerald-600" />
+                      <span>Yêu cầu Chi đoàn bấm &quot;Đã đọc&quot;</span>
+                    </label>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    className="bg-blue-600 hover:bg-blue-700 text-white shrink-0"
+                    disabled={submittingPost}
+                  >
+                    {submittingPost ? 'Đang đăng...' : 'Đăng bài ngay'}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Danh sách bài đã đăng ({posts.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {posts.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-6">
+                  Chưa có bài viết nào. Hãy đăng thông báo đầu tiên ở biểu mẫu phía trên!
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tiêu đề</TableHead>
+                      <TableHead>Chế độ</TableHead>
+                      <TableHead>Xác nhận đã đọc</TableHead>
+                      <TableHead>Ngày đăng</TableHead>
+                      <TableHead className="text-right">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {posts.map((post) => (
+                      <TableRow key={post.id}>
+                        <TableCell className="font-medium max-w-xs truncate">
+                          {post.title}
+                        </TableCell>
+                        <TableCell>
+                          {post.is_internal ? (
+                            <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100">
+                              Nội bộ Chi đoàn
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline">Công khai</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-sm">
+                          {post.require_ack ? (
+                            <span className="font-semibold text-emerald-700">
+                              {post.ack_count || 0} / 45 lớp
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">Không yêu cầu</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-slate-500 text-sm">
+                          {new Date(post.created_at).toLocaleDateString('vi-VN')}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDeletePost(post.id)}
+                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 2: QUẢN LÝ TÀI LIỆU */}
+        <TabsContent value="documents" className="space-y-6 mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Upload className="w-5 h-5 text-blue-600" />
+                Tải lên Tài liệu Đoàn trường (PDF, Word, Excel)
+              </CardTitle>
+              <CardDescription>
+                Phân loại theo năm học và danh mục để các Chi đoàn dễ tra cứu
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleUploadDocument} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div className="md:col-span-2 space-y-2">
+                    <Label htmlFor="docTitle">Tên tài liệu hiển thị</Label>
+                    <Input
+                      id="docTitle"
+                      placeholder="VD: Kế hoạch tổ chức Hội trại 26/3..."
+                      value={docTitle}
+                      onChange={(e) => setDocTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="schoolYear">Năm học</Label>
+                    <Input
+                      id="schoolYear"
+                      placeholder="2026-2027"
+                      value={docSchoolYear}
+                      onChange={(e) => setDocSchoolYear(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Danh mục</Label>
+                    <Select value={docCategory} onValueChange={(val) => val && setDocCategory(val)}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Kế hoạch">Kế hoạch</SelectItem>
+                        <SelectItem value="Biểu mẫu">Biểu mẫu</SelectItem>
+                        <SelectItem value="Thông báo">Thông báo</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="docFile">Chọn tệp từ máy tính</Label>
+                  <Input
+                    id="docFile"
+                    type="file"
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg"
+                    onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                    required
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  className="bg-blue-600 hover:bg-blue-700 text-white"
+                  disabled={uploadingDoc}
+                >
+                  {uploadingDoc ? 'Đang tải lên...' : 'Tải tài liệu lên'}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Tài liệu hiện có ({documents.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {documents.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-6">
+                  Chưa có tài liệu nào được tải lên.
+                </p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Tên tài liệu</TableHead>
+                      <TableHead>Danh mục</TableHead>
+                      <TableHead>Năm học</TableHead>
+                      <TableHead className="text-right">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {documents.map((doc) => (
+                      <TableRow key={doc.id}>
+                        <TableCell className="font-medium flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                          <a
+                            href={doc.file_url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="hover:underline text-blue-700"
+                          >
+                            {doc.title}
+                          </a>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">{doc.category}</Badge>
+                        </TableCell>
+                        <TableCell className="text-slate-500 text-sm">{doc.school_year}</TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDeleteDocument(doc.id)}
+                            className="text-red-600 hover:text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
