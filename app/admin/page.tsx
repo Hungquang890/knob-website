@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -40,12 +40,15 @@ import {
   CheckSquare,
   CheckCircle2,
   AlertCircle,
+  ImagePlus,
+  X,
 } from 'lucide-react'
 
 interface Post {
   id: string
   title: string
   category: string
+  image_url?: string | null
   is_internal: boolean
   require_ack: boolean
   created_at: string
@@ -72,6 +75,9 @@ export default function AdminPage() {
   const [title, setTitle] = useState('')
   const [category, setCategory] = useState('announcement')
   const [content, setContent] = useState('')
+  const [postImage, setPostImage] = useState<File | null>(null)
+  const [postImagePreview, setPostImagePreview] = useState<string | null>(null)
+  const postImageInputRef = useRef<HTMLInputElement | null>(null)
   const [isInternal, setIsInternal] = useState(false)
   const [requireAck, setRequireAck] = useState(false)
   const [submittingPost, setSubmittingPost] = useState(false)
@@ -119,7 +125,7 @@ export default function AdminPage() {
   const fetchPosts = async () => {
     const { data } = await supabase
       .from('posts')
-      .select('id, title, category, is_internal, require_ack, created_at, post_acknowledgments(count)')
+      .select('id, title, category, image_url, is_internal, require_ack, created_at, post_acknowledgments(count)')
       .order('created_at', { ascending: false })
 
     if (data) {
@@ -139,11 +145,56 @@ export default function AdminPage() {
     if (data) setDocuments(data)
   }
 
-  // Đăng bài viết / thông báo mới
+  const handleSelectPostImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null
+    setPostImage(file)
+    if (file) {
+      const previewUrl = URL.createObjectURL(file)
+      setPostImagePreview(previewUrl)
+    } else {
+      setPostImagePreview(null)
+    }
+  }
+
+  const handleClearPostImage = () => {
+    setPostImage(null)
+    setPostImagePreview(null)
+    if (postImageInputRef.current) {
+      postImageInputRef.current.value = ''
+    }
+  }
+
+  // Đăng bài viết / thông báo mới (kèm tải ảnh nếu có)
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmittingPost(true)
     setMessage(null)
+
+    let uploadedImageUrl: string | null = null
+
+    if (postImage) {
+      const fileExt = postImage.name.split('.').pop()
+      const fileName = `post-${Date.now()}.${fileExt}`
+
+      const { error: uploadImgError } = await supabase.storage
+        .from('post-images')
+        .upload(fileName, postImage)
+
+      if (uploadImgError) {
+        setMessage({
+          type: 'error',
+          text: `Lỗi tải ảnh lên Storage: ${uploadImgError.message}`,
+        })
+        setSubmittingPost(false)
+        return
+      }
+
+      const { data: publicImgData } = supabase.storage
+        .from('post-images')
+        .getPublicUrl(fileName)
+
+      uploadedImageUrl = publicImgData.publicUrl
+    }
 
     const autoSlug = `${title
       .toLowerCase()
@@ -158,6 +209,7 @@ export default function AdminPage() {
       slug: autoSlug,
       category,
       content: content.trim(),
+      image_url: uploadedImageUrl,
       is_internal: isInternal,
       require_ack: requireAck,
     })
@@ -168,6 +220,7 @@ export default function AdminPage() {
       setMessage({ type: 'success', text: 'Đã đăng bài viết / thông báo thành công!' })
       setTitle('')
       setContent('')
+      handleClearPostImage()
       setIsInternal(false)
       setRequireAck(false)
       fetchPosts()
@@ -284,7 +337,7 @@ export default function AdminPage() {
                 Đăng thông báo / Sự kiện / Tin tức mới
               </CardTitle>
               <CardDescription>
-                Có thể thiết lập chế độ nội bộ hoặc yêu cầu các Chi đoàn xác nhận đã đọc
+                Có thể đính kèm hình ảnh minh họa, thiết lập chế độ nội bộ hoặc yêu cầu xác nhận đã đọc
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -326,6 +379,40 @@ export default function AdminPage() {
                     onChange={(e) => setContent(e.target.value)}
                     required
                   />
+                </div>
+
+                {/* Khu vực đính kèm & xem trước hình ảnh */}
+                <div className="space-y-2">
+                  <Label htmlFor="postImage" className="flex items-center gap-1.5">
+                    <ImagePlus className="w-4 h-4 text-blue-600" />
+                    <span>Hình ảnh đính kèm (tùy chọn)</span>
+                  </Label>
+                  <Input
+                    ref={postImageInputRef}
+                    id="postImage"
+                    type="file"
+                    accept="image/png,image/jpeg,image/jpg,image/webp"
+                    onChange={handleSelectPostImage}
+                    className="cursor-pointer"
+                  />
+
+                  {postImagePreview && (
+                    <div className="relative mt-2 inline-block rounded-lg border border-slate-200 bg-slate-50 p-2">
+                      <img
+                        src={postImagePreview}
+                        alt="Xem trước ảnh đính kèm"
+                        className="max-h-56 rounded-md object-contain"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleClearPostImage}
+                        title="Xóa ảnh đã chọn"
+                        className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow hover:bg-red-700"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t">
@@ -389,7 +476,16 @@ export default function AdminPage() {
                     {posts.map((post) => (
                       <TableRow key={post.id}>
                         <TableCell className="font-medium max-w-xs truncate">
-                          {post.title}
+                          <div className="flex items-center gap-2">
+                            {post.image_url && (
+                              <img
+                                src={post.image_url}
+                                alt=""
+                                className="w-8 h-8 rounded object-cover shrink-0 border"
+                              />
+                            )}
+                            <span className="truncate">{post.title}</span>
+                          </div>
                         </TableCell>
                         <TableCell>
                           {post.is_internal ? (

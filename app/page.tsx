@@ -27,6 +27,7 @@ interface Post {
   title: string
   category: string
   content: string
+  image_url?: string | null
   is_internal: boolean
   require_ack: boolean
   created_at: string
@@ -46,12 +47,9 @@ export default function HomePage() {
     const fetchData = async () => {
       setLoading(true)
 
-      // 1. Lấy thông tin tài khoản đang đăng nhập
       const {
         data: { user },
       } = await supabase.auth.getUser()
-
-      let currentRole: string | null = null
 
       if (user) {
         setUserId(user.id)
@@ -61,10 +59,8 @@ export default function HomePage() {
           .eq('id', user.id)
           .single()
 
-        currentRole = profile?.role || 'chi_doan'
-        setUserRole(currentRole)
+        setUserRole(profile?.role || 'class_account')
 
-        // Lấy danh sách bài viết Chi đoàn này đã xác nhận đọc
         const { data: acks } = await supabase
           .from('post_acknowledgments')
           .select('post_id')
@@ -75,14 +71,12 @@ export default function HomePage() {
         }
       }
 
-      // 2. Lấy danh sách bài viết từ bảng posts
       const { data: postsData } = await supabase
         .from('posts')
         .select('*')
         .order('created_at', { ascending: false })
 
       if (postsData) {
-        // Nếu chưa đăng nhập thì ẩn bài nội bộ; đã đăng nhập (Admin hoặc Chi đoàn) thì hiện tất cả
         const visiblePosts = user
           ? postsData
           : postsData.filter((post) => !post.is_internal)
@@ -154,7 +148,6 @@ export default function HomePage() {
           </p>
         </div>
 
-        {/* Thanh lọc chuyên mục */}
         <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-lg">
           {[
             { id: 'all', label: 'Tất cả' },
@@ -206,7 +199,7 @@ export default function HomePage() {
             return (
               <Card
                 key={post.id}
-                className="bg-white border-slate-200 hover:border-blue-200 transition-colors"
+                className="bg-white border-slate-200 hover:border-blue-200 transition-colors overflow-hidden"
               >
                 <CardHeader className="pb-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -230,8 +223,21 @@ export default function HomePage() {
                   </CardTitle>
                 </CardHeader>
 
-                <CardContent className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-                  {post.content}
+                <CardContent className="space-y-4">
+                  <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+                    {post.content}
+                  </div>
+
+                  {post.image_url && (
+                    <div className="rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
+                      <img
+                        src={post.image_url}
+                        alt={post.title}
+                        className="w-full max-h-[500px] object-contain mx-auto"
+                        loading="lazy"
+                      />
+                    </div>
+                  )}
                 </CardContent>
 
                 {post.require_ack && userId && userRole !== 'admin' && (
