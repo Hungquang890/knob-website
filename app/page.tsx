@@ -3,126 +3,268 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { FileText, Download, Search, Calendar, FolderOpen } from 'lucide-react'
+import {
+  Bell,
+  Calendar,
+  CheckCircle2,
+  Lock,
+  Megaphone,
+  Sparkles,
+  Newspaper,
+} from 'lucide-react'
 
-interface DocumentItem {
+interface Post {
   id: string
   title: string
-  file_url: string
-  school_year: string
   category: string
+  content: string
+  is_internal: boolean
+  require_ack: boolean
   created_at: string
 }
 
-export default function DocumentsPage() {
+export default function HomePage() {
   const supabase = createClient()
-  const [documents, setDocuments] = useState<DocumentItem[]>([])
+  const [posts, setPosts] = useState<Post[]>([])
   const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [activeTab, setActiveTab] = useState<string>('all')
+  const [userId, setUserId] = useState<string | null>(null)
+  const [userRole, setUserRole] = useState<string | null>(null)
+  const [ackedPostIds, setAckedPostIds] = useState<string[]>([])
+  const [submittingAck, setSubmittingAck] = useState<string | null>(null)
 
   useEffect(() => {
-    const fetchDocuments = async () => {
-      const { data } = await supabase
-        .from('documents')
+    const fetchData = async () => {
+      setLoading(true)
+
+      // 1. Lấy thông tin tài khoản đang đăng nhập
+      const {
+        data: { user },
+      } = await supabase.auth.getUser()
+
+      let currentRole: string | null = null
+
+      if (user) {
+        setUserId(user.id)
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('role')
+          .eq('id', user.id)
+          .single()
+
+        currentRole = profile?.role || 'chi_doan'
+        setUserRole(currentRole)
+
+        // Lấy danh sách bài viết Chi đoàn này đã xác nhận đọc
+        const { data: acks } = await supabase
+          .from('post_acknowledgments')
+          .select('post_id')
+          .eq('user_id', user.id)
+
+        if (acks) {
+          setAckedPostIds(acks.map((item) => item.post_id))
+        }
+      }
+
+      // 2. Lấy danh sách bài viết từ bảng posts
+      const { data: postsData } = await supabase
+        .from('posts')
         .select('*')
         .order('created_at', { ascending: false })
 
-      if (data) setDocuments(data)
+      if (postsData) {
+        // Nếu chưa đăng nhập thì ẩn bài nội bộ; đã đăng nhập (Admin hoặc Chi đoàn) thì hiện tất cả
+        const visiblePosts = user
+          ? postsData
+          : postsData.filter((post) => !post.is_internal)
+        setPosts(visiblePosts)
+      }
+
       setLoading(false)
     }
 
-    fetchDocuments()
+    fetchData()
   }, [supabase])
 
-  const filteredDocs = documents.filter((doc) =>
-    doc.title.toLowerCase().includes(searchQuery.toLowerCase())
-  )
+  const handleAcknowledge = async (postId: string) => {
+    if (!userId || ackedPostIds.includes(postId)) return
+    setSubmittingAck(postId)
+
+    const { error } = await supabase.from('post_acknowledgments').insert({
+      post_id: postId,
+      user_id: userId,
+    })
+
+    if (!error) {
+      setAckedPostIds((prev) => [...prev, postId])
+    } else {
+      alert(`Không thể xác nhận: ${error.message}`)
+    }
+    setSubmittingAck(null)
+  }
+
+  const getCategoryBadge = (category: string) => {
+    switch (category) {
+      case 'announcement':
+        return (
+          <Badge className="bg-blue-100 text-blue-700 hover:bg-blue-100 gap-1">
+            <Megaphone className="w-3 h-3" /> Thông báo Đoàn trường
+          </Badge>
+        )
+      case 'event':
+        return (
+          <Badge className="bg-purple-100 text-purple-700 hover:bg-purple-100 gap-1">
+            <Sparkles className="w-3 h-3" /> Sự kiện CLB KNOB
+          </Badge>
+        )
+      case 'news':
+        return (
+          <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 gap-1">
+            <Newspaper className="w-3 h-3" /> Tin tức & Thi đua
+          </Badge>
+        )
+      default:
+        return <Badge variant="secondary">{category}</Badge>
+    }
+  }
+
+  const filteredPosts =
+    activeTab === 'all'
+      ? posts
+      : posts.filter((post) => post.category === activeTab)
 
   return (
-    <div className="container mx-auto max-w-5xl px-4 py-8 space-y-6">
+    <div className="container mx-auto max-w-4xl px-4 py-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Kho tài liệu & Biểu mẫu</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Bảng tin & Thông báo hoạt động
+          </h1>
           <p className="text-sm text-slate-500">
-            Tải về các kế hoạch, thể lệ cuộc thi và biểu mẫu nộp bài dành cho các Chi đoàn
+            Cập nhật thông báo chính thức từ Đoàn trường và CLB KNOB THPT Thái Phiên
           </p>
         </div>
 
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
-          <Input
-            placeholder="Tìm kiếm tên tài liệu..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-9 bg-white"
-          />
+        {/* Thanh lọc chuyên mục */}
+        <div className="flex flex-wrap gap-1.5 bg-slate-100 p-1 rounded-lg">
+          {[
+            { id: 'all', label: 'Tất cả' },
+            { id: 'announcement', label: 'Thông báo' },
+            { id: 'event', label: 'Sự kiện' },
+            { id: 'news', label: 'Tin tức' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-white text-blue-700 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
       {loading ? (
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-20 rounded-xl bg-white border border-slate-200 animate-pulse" />
+        <div className="space-y-4">
+          {[1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-36 rounded-xl bg-white border border-slate-200 animate-pulse"
+            />
           ))}
         </div>
-      ) : filteredDocs.length === 0 ? (
+      ) : filteredPosts.length === 0 ? (
         <Card className="border-dashed">
-          <CardContent className="py-12 text-center space-y-2">
-            <FolderOpen className="w-8 h-8 text-slate-400 mx-auto" />
-            <p className="text-slate-600 font-medium">Không tìm thấy tài liệu nào</p>
+          <CardContent className="py-14 text-center space-y-2">
+            <Bell className="w-8 h-8 text-slate-400 mx-auto" />
+            <p className="text-slate-600 font-medium">Chưa có thông báo nào</p>
             <p className="text-sm text-slate-400">
-              {searchQuery
-                ? 'Thử tìm kiếm với từ khóa khác.'
-                : 'Ban quản trị chưa tải lên biểu mẫu nào.'}
+              {userId
+                ? 'Hiện chưa có bài viết mới trong chuyên mục này.'
+                : 'Vui lòng đăng nhập tài khoản Chi đoàn để xem các thông báo nội bộ.'}
             </p>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-3">
-          {filteredDocs.map((doc) => (
-            <Card key={doc.id} className="hover:border-blue-300 transition-colors bg-white">
-              <CardHeader className="p-4 flex flex-row items-center justify-between gap-4 space-y-0">
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="w-10 h-10 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                    <FileText className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <CardTitle className="text-base font-semibold text-slate-900 truncate">
-                        {doc.title}
-                      </CardTitle>
-                      <Badge variant="secondary" className="text-xs">
-                        {doc.category}
-                      </Badge>
-                      <Badge variant="outline" className="text-xs">
-                        {doc.school_year}
-                      </Badge>
+        <div className="space-y-4">
+          {filteredPosts.map((post) => {
+            const isAcked = ackedPostIds.includes(post.id)
+
+            return (
+              <Card
+                key={post.id}
+                className="bg-white border-slate-200 hover:border-blue-200 transition-colors"
+              >
+                <CardHeader className="pb-3 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {getCategoryBadge(post.category)}
+                      {post.is_internal && (
+                        <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 gap-1">
+                          <Lock className="w-3 h-3" /> Nội bộ Chi đoàn
+                        </Badge>
+                      )}
                     </div>
                     <CardDescription className="flex items-center gap-1.5 text-xs">
                       <Calendar className="w-3.5 h-3.5" />
-                      <span>Cập nhật ngày {new Date(doc.created_at).toLocaleDateString('vi-VN')}</span>
+                      <span>
+                        {new Date(post.created_at).toLocaleDateString('vi-VN')}
+                      </span>
                     </CardDescription>
                   </div>
-                </div>
+                  <CardTitle className="text-lg font-bold text-slate-900">
+                    {post.title}
+                  </CardTitle>
+                </CardHeader>
 
-                <a href={doc.file_url} target="_blank" rel="noreferrer" className="shrink-0">
-                  <Button size="sm" variant="outline" className="border-blue-200 text-blue-700 hover:bg-blue-50">
-                    <Download className="w-4 h-4 mr-1.5" />
-                    Tải về
-                  </Button>
-                </a>
-              </CardHeader>
-            </Card>
-          ))}
+                <CardContent className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+                  {post.content}
+                </CardContent>
+
+                {post.require_ack && userId && userRole !== 'admin' && (
+                  <CardFooter className="pt-3 border-t bg-slate-50/60 flex items-center justify-between">
+                    <span className="text-xs text-slate-500">
+                      Yêu cầu Chi đoàn xác nhận đã tiếp nhận thông tin
+                    </span>
+                    {isAcked ? (
+                      <Button
+                        size="sm"
+                        disabled
+                        className="bg-emerald-600 text-white opacity-100 gap-1.5"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Đã xác nhận
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() => handleAcknowledge(post.id)}
+                        disabled={submittingAck === post.id}
+                        className="bg-blue-600 hover:bg-blue-700 text-white"
+                      >
+                        {submittingAck === post.id
+                          ? 'Đang lưu...'
+                          : 'Xác nhận đã đọc'}
+                      </Button>
+                    )}
+                  </CardFooter>
+                )}
+              </Card>
+            )
+          })}
         </div>
       )}
     </div>
