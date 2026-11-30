@@ -64,6 +64,59 @@ interface DocumentItem {
   created_at: string
 }
 
+// Hàm tự động nén ảnh trên trình duyệt trước khi upload (giảm 80-90% dung lượng)
+const compressImage = (file: File, maxWidth = 1280, quality = 0.8): Promise<File> => {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    const objectUrl = URL.createObjectURL(file)
+    img.src = objectUrl
+
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl)
+      let { width, height } = img
+
+      if (width > maxWidth) {
+        height = Math.round((height * maxWidth) / width)
+        width = maxWidth
+      }
+
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        resolve(file)
+        return
+      }
+
+      ctx.drawImage(img, 0, 0, width, height)
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            resolve(file)
+            return
+          }
+          const baseName = file.name.replace(/\.[^/.]+$/, '')
+          const compressedFile = new File([blob], `${baseName}.webp`, {
+            type: 'image/webp',
+            lastModified: Date.now(),
+          })
+          resolve(compressedFile)
+        },
+        'image/webp',
+        quality
+      )
+    }
+
+    img.onerror = (err) => {
+      URL.revokeObjectURL(objectUrl)
+      reject(err)
+    }
+  })
+}
+
 export default function AdminPage() {
   const supabase = createClient()
   const router = useRouter()
@@ -77,6 +130,7 @@ export default function AdminPage() {
   const [content, setContent] = useState('')
   const [postImage, setPostImage] = useState<File | null>(null)
   const [postImagePreview, setPostImagePreview] = useState<string | null>(null)
+  const [imageSizeInfo, setImageSizeInfo] = useState<string | null>(null)
   const postImageInputRef = useRef<HTMLInputElement | null>(null)
   const [isInternal, setIsInternal] = useState(false)
   const [requireAck, setRequireAck] = useState(false)
@@ -145,26 +199,38 @@ export default function AdminPage() {
     if (data) setDocuments(data)
   }
 
-  const handleSelectPostImage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0] || null
-    setPostImage(file)
-    if (file) {
-      const previewUrl = URL.createObjectURL(file)
-      setPostImagePreview(previewUrl)
-    } else {
-      setPostImagePreview(null)
+  const handleSelectPostImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0] || null
+    if (!rawFile) {
+      handleClearPostImage()
+      return
+    }
+
+    try {
+      const compressed = await compressImage(rawFile)
+      setPostImage(compressed)
+      setPostImagePreview(URL.createObjectURL(compressed))
+
+      const rawKB = Math.round(rawFile.size / 1024)
+      const compKB = Math.round(compressed.size / 1024)
+      setImageSizeInfo(`Đã tối ưu dung lượng: ${rawKB} KB → ${compKB} KB`)
+    } catch {
+      setPostImage(rawFile)
+      setPostImagePreview(URL.createObjectURL(rawFile))
+      setImageSizeInfo(null)
     }
   }
 
   const handleClearPostImage = () => {
     setPostImage(null)
     setPostImagePreview(null)
+    setImageSizeInfo(null)
     if (postImageInputRef.current) {
       postImageInputRef.current.value = ''
     }
   }
 
-  // Đăng bài viết / thông báo mới (kèm tải ảnh nếu có)
+  // Đăng bài viết / thông báo mới (kèm tải ảnh đã nén nếu có)
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmittingPost(true)
@@ -173,12 +239,14 @@ export default function AdminPage() {
     let uploadedImageUrl: string | null = null
 
     if (postImage) {
-      const fileExt = postImage.name.split('.').pop()
+      const fileExt = postImage.name.split('.').pop() || 'webp'
       const fileName = `post-${Date.now()}.${fileExt}`
 
       const { error: uploadImgError } = await supabase.storage
         .from('post-images')
-        .upload(fileName, postImage)
+        .upload(fileName, postImage, {
+          contentType: postImage.type || 'image/webp',
+        })
 
       if (uploadImgError) {
         setMessage({
@@ -337,7 +405,7 @@ export default function AdminPage() {
                 Đăng thông báo / Sự kiện / Tin tức mới
               </CardTitle>
               <CardDescription>
-                Có thể đính kèm hình ảnh minh họa, thiết lập chế độ nội bộ hoặc yêu cầu xác nhận đã đọc
+                Ảnh tải lên được tự động tối ưu dung lượng để tiết kiệm lưu trữ và tải nhanh trên điện thoại
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -395,6 +463,10 @@ export default function AdminPage() {
                     onChange={handleSelectPostImage}
                     className="cursor-pointer"
                   />
+
+                  {imageSizeInfo && (
+                    <p className="text-xs text-emerald-700 font-medium">{imageSizeInfo}</p>
+                  )}
 
                   {postImagePreview && (
                     <div className="relative mt-2 inline-block rounded-lg border border-slate-200 bg-slate-50 p-2">
