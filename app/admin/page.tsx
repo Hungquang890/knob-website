@@ -42,6 +42,10 @@ import {
   AlertCircle,
   ImagePlus,
   X,
+  Users,
+  Eye,
+  RotateCcw,
+  Search,
 } from 'lucide-react'
 
 interface Post {
@@ -64,7 +68,18 @@ interface DocumentItem {
   created_at: string
 }
 
-// Hàm tự động nén ảnh trên trình duyệt trước khi upload (giảm 80-90% dung lượng)
+interface ClassProfile {
+  id: string
+  username: string
+  full_name: string
+  role: string
+}
+
+interface AckRecord {
+  user_id: string
+  created_at: string
+}
+
 const compressImage = (file: File, maxWidth = 1280, quality = 0.8): Promise<File> => {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -136,6 +151,16 @@ export default function AdminPage() {
   const [requireAck, setRequireAck] = useState(false)
   const [submittingPost, setSubmittingPost] = useState(false)
 
+  // State Modal chi tiết đã đọc / chưa đọc
+  const [inspectPost, setInspectPost] = useState<Post | null>(null)
+  const [ackDetails, setAckDetails] = useState<AckRecord[]>([])
+  const [loadingAckDetails, setLoadingAckDetails] = useState(false)
+
+  // State quản lý 45 Chi đoàn
+  const [classAccounts, setClassAccounts] = useState<ClassProfile[]>([])
+  const [classSearch, setClassSearch] = useState('')
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null)
+
   // State quản lý Tài liệu
   const [documents, setDocuments] = useState<DocumentItem[]>([])
   const [docTitle, setDocTitle] = useState('')
@@ -171,6 +196,7 @@ export default function AdminPage() {
       setLoadingAuth(false)
       fetchPosts()
       fetchDocuments()
+      fetchClassAccounts()
     }
 
     initAdmin()
@@ -197,6 +223,70 @@ export default function AdminPage() {
       .select('id, title, file_url, school_year, category, created_at')
       .order('created_at', { ascending: false })
     if (data) setDocuments(data)
+  }
+
+  const fetchClassAccounts = async () => {
+    const { data } = await supabase
+      .from('profiles')
+      .select('id, username, full_name, role')
+      .eq('role', 'class_account')
+      .order('username', { ascending: true })
+
+    if (data) {
+      // Sắp xếp tự nhiên: 10a1 -> 10a15 -> 11a1 -> 12a15
+      const sorted = [...data].sort((a, b) =>
+        a.username.localeCompare(b.username, undefined, { numeric: true })
+      )
+      setClassAccounts(sorted)
+    }
+  }
+
+  // Mở bảng đối soát chi tiết lớp đã đọc / chưa đọc
+  const handleInspectPostAck = async (post: Post) => {
+    setInspectPost(post)
+    setLoadingAckDetails(true)
+    setAckDetails([])
+
+    const { data } = await supabase
+      .from('post_acknowledgments')
+      .select('user_id, created_at')
+      .eq('post_id', post.id)
+
+    if (data) {
+      setAckDetails(data)
+    }
+    setLoadingAckDetails(false)
+  }
+
+  // Reset mật khẩu 1 Chi đoàn về ThaiPhien@2026
+  const handleResetClassPassword = async (cls: ClassProfile) => {
+    if (
+      !confirm(
+        `Đặt lại mật khẩu của Chi đoàn ${cls.username.toUpperCase()} về mặc định (ThaiPhien@2026)?`
+      )
+    ) {
+      return
+    }
+
+    setResettingUserId(cls.id)
+    setMessage(null)
+
+    const { error } = await supabase.rpc('admin_reset_class_password', {
+      target_user_id: cls.id,
+    })
+
+    if (error) {
+      setMessage({
+        type: 'error',
+        text: `Không thể đặt lại mật khẩu lớp ${cls.username.toUpperCase()}: ${error.message}`,
+      })
+    } else {
+      setMessage({
+        type: 'success',
+        text: `Đã đặt lại mật khẩu Chi đoàn ${cls.username.toUpperCase()} về ThaiPhien@2026 thành công!`,
+      })
+    }
+    setResettingUserId(null)
   }
 
   const handleSelectPostImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -230,7 +320,6 @@ export default function AdminPage() {
     }
   }
 
-  // Đăng bài viết / thông báo mới (kèm tải ảnh đã nén nếu có)
   const handleCreatePost = async (e: React.FormEvent) => {
     e.preventDefault()
     setSubmittingPost(true)
@@ -305,7 +394,6 @@ export default function AdminPage() {
     }
   }
 
-  // Upload Tài liệu lên Supabase Storage
   const handleUploadDocument = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!docFile) return
@@ -364,12 +452,23 @@ export default function AdminPage() {
     )
   }
 
+  // Tính danh sách lớp đã đọc / chưa đọc cho Modal đối soát
+  const ackMap = new Map(ackDetails.map((item) => [item.user_id, item.created_at]))
+  const ackedClasses = classAccounts.filter((c) => ackMap.has(c.id))
+  const unackedClasses = classAccounts.filter((c) => !ackMap.has(c.id))
+
+  const filteredClasses = classAccounts.filter(
+    (c) =>
+      c.username.toLowerCase().includes(classSearch.toLowerCase().trim()) ||
+      (c.full_name || '').toLowerCase().includes(classSearch.toLowerCase().trim())
+  )
+
   return (
     <div className="container mx-auto px-4 py-8 max-w-5xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Bảng điều khiển Quản trị CLB KNOB</h1>
         <p className="text-sm text-slate-500">
-          Quản lý thông báo công khai, thông báo nội bộ 45 Chi đoàn và kho tài liệu Đoàn trường
+          Quản lý thông báo, đối soát 45 Chi đoàn và kho tài liệu Đoàn trường THPT Thái Phiên
         </p>
       </div>
 
@@ -391,9 +490,10 @@ export default function AdminPage() {
       )}
 
       <Tabs defaultValue="posts" className="w-full">
-        <TabsList className="grid w-full max-w-md grid-cols-2">
+        <TabsList className="grid w-full max-w-xl grid-cols-3">
           <TabsTrigger value="posts">Bài viết & Thông báo</TabsTrigger>
-          <TabsTrigger value="documents">Kho tài liệu Đoàn trường</TabsTrigger>
+          <TabsTrigger value="classes">45 Chi đoàn ({classAccounts.length})</TabsTrigger>
+          <TabsTrigger value="documents">Kho tài liệu</TabsTrigger>
         </TabsList>
 
         {/* TAB 1: QUẢN LÝ BÀI VIẾT */}
@@ -449,7 +549,6 @@ export default function AdminPage() {
                   />
                 </div>
 
-                {/* Khu vực đính kèm & xem trước hình ảnh */}
                 <div className="space-y-2">
                   <Label htmlFor="postImage" className="flex items-center gap-1.5">
                     <ImagePlus className="w-4 h-4 text-blue-600" />
@@ -570,9 +669,20 @@ export default function AdminPage() {
                         </TableCell>
                         <TableCell className="text-sm">
                           {post.require_ack ? (
-                            <span className="font-semibold text-emerald-700">
-                              {post.ack_count || 0} / 45 lớp
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-emerald-700">
+                                {post.ack_count || 0} / {classAccounts.length || 45} lớp
+                              </span>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleInspectPostAck(post)}
+                                className="h-7 px-2 text-xs gap-1 text-blue-700 border-blue-200 hover:bg-blue-50"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                Chi tiết
+                              </Button>
+                            </div>
                           ) : (
                             <span className="text-slate-400">Không yêu cầu</span>
                           )}
@@ -599,7 +709,70 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: QUẢN LÝ TÀI LIỆU */}
+        {/* TAB 2: QUẢN LÝ 45 CHI ĐOÀN */}
+        <TabsContent value="classes" className="space-y-6 mt-4">
+          <Card>
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <CardTitle className="text-lg flex items-center gap-2">
+                  <Users className="w-5 h-5 text-blue-600" />
+                  Quản lý tài khoản 45 Chi đoàn
+                </CardTitle>
+                <CardDescription>
+                  Cấp lại mật khẩu mặc định (ThaiPhien@2026) nếu Bí thư lớp quên mật khẩu
+                </CardDescription>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  placeholder="Tìm lớp (VD: 10a1, 11a5)..."
+                  value={classSearch}
+                  onChange={(e) => setClassSearch(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Mã Chi đoàn</TableHead>
+                    <TableHead>Tên hiển thị</TableHead>
+                    <TableHead>Email nội bộ</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredClasses.map((cls) => (
+                    <TableRow key={cls.id}>
+                      <TableCell className="font-bold uppercase text-blue-700">
+                        {cls.username}
+                      </TableCell>
+                      <TableCell>{cls.full_name || `Chi đoàn ${cls.username.toUpperCase()}`}</TableCell>
+                      <TableCell className="text-xs text-slate-500">
+                        {cls.username}@knob.local
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={resettingUserId === cls.id}
+                          onClick={() => handleResetClassPassword(cls)}
+                          className="gap-1.5 text-amber-700 border-amber-200 hover:bg-amber-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          {resettingUserId === cls.id ? 'Đang đặt lại...' : 'Reset mật khẩu'}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: QUẢN LÝ TÀI LIỆU */}
         <TabsContent value="documents" className="space-y-6 mt-4">
           <Card>
             <CardHeader>
@@ -727,6 +900,106 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      {/* MODAL CHI TIẾT LỚP ĐÃ ĐỌC / CHƯA ĐỌC */}
+      {inspectPost && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-xl border">
+            <div className="p-4 border-b flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  Thống kê xác nhận tiếp nhận thông báo
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 line-clamp-1">
+                  {inspectPost.title}
+                </p>
+              </div>
+              <button
+                onClick={() => setInspectPost(null)}
+                className="text-slate-400 hover:text-slate-700 p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto space-y-5 flex-1">
+              {loadingAckDetails ? (
+                <p className="text-sm text-slate-500 text-center py-8">
+                  Đang tải danh sách đối soát...
+                </p>
+              ) : (
+                <>
+                  {/* Danh sách chưa đọc */}
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold text-red-600 flex items-center justify-between">
+                      <span>Chi đoàn CHƯA xác nhận ({unackedClasses.length} lớp)</span>
+                    </h4>
+                    {unackedClasses.length === 0 ? (
+                      <p className="text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded-lg">
+                        Tuyệt vời! Toàn bộ 45/45 Chi đoàn đã xác nhận thông báo này.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 bg-red-50/60 p-3 rounded-lg border border-red-100">
+                        {unackedClasses.map((cls) => (
+                          <Badge
+                            key={cls.id}
+                            variant="outline"
+                            className="bg-white text-red-700 border-red-200 uppercase font-semibold"
+                          >
+                            {cls.username}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Danh sách đã đọc */}
+                  <div className="space-y-2">
+                    <h4 className="text-sm font-semibold text-emerald-700">
+                      Chi đoàn ĐÃ xác nhận ({ackedClasses.length} lớp)
+                    </h4>
+                    {ackedClasses.length === 0 ? (
+                      <p className="text-xs text-slate-500">Chưa có Chi đoàn nào xác nhận.</p>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {ackedClasses.map((cls) => {
+                          const timeStr = ackMap.get(cls.id)
+                          return (
+                            <div
+                              key={cls.id}
+                              className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between text-xs"
+                            >
+                              <span className="font-bold text-emerald-900 uppercase">
+                                {cls.username}
+                              </span>
+                              <span className="text-emerald-700 text-[11px]">
+                                {timeStr
+                                  ? new Date(timeStr).toLocaleString('vi-VN', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                      day: '2-digit',
+                                      month: '2-digit',
+                                    })
+                                  : 'Đã đọc'}
+                              </span>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="p-3 border-t bg-slate-50 flex justify-end">
+              <Button size="sm" onClick={() => setInspectPost(null)}>
+                Đóng
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
