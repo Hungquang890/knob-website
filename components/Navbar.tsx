@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
-import { LogOut, ShieldCheck, UserCheck } from 'lucide-react'
+import { KeyRound, LogOut, ShieldCheck, UserCheck } from 'lucide-react'
 
 interface Profile {
   username: string
@@ -80,7 +80,7 @@ export default function Navbar() {
           </Link>
         </nav>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           {loading ? (
             <div className="h-8 w-24 bg-slate-100 animate-pulse rounded-md" />
           ) : profile ? (
@@ -96,11 +96,26 @@ export default function Navbar() {
 
               {profile.role === 'admin' && (
                 <Link href="/admin">
-                  <Button size="sm" variant="outline" className="border-blue-200 text-blue-700 hover:bg-blue-50">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-blue-200 text-blue-700 hover:bg-blue-50"
+                  >
                     Quản trị
                   </Button>
                 </Link>
               )}
+
+              <Link href="/change-password" title="Đổi mật khẩu">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5 text-slate-700 hover:text-blue-700 hover:bg-slate-50"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span className="hidden md:inline">Đổi mật khẩu</span>
+                </Button>
+              </Link>
 
               <Button
                 size="sm"
