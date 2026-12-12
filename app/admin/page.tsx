@@ -77,7 +77,7 @@ interface ClassProfile {
 
 interface AckRecord {
   user_id: string
-  created_at: string
+  acknowledged_at: string
 }
 
 const compressImage = (file: File, maxWidth = 1280, quality = 0.8): Promise<File> => {
@@ -247,12 +247,17 @@ export default function AdminPage() {
     setLoadingAckDetails(true)
     setAckDetails([])
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('post_acknowledgments')
-      .select('user_id, created_at')
+      .select('user_id, acknowledged_at')
       .eq('post_id', post.id)
 
-    if (data) {
+    if (error) {
+      setMessage({
+        type: 'error',
+        text: `Lỗi tải danh sách đối soát: ${error.message}`,
+      })
+    } else if (data) {
       setAckDetails(data)
     }
     setLoadingAckDetails(false)
@@ -388,7 +393,9 @@ export default function AdminPage() {
   const handleDeletePost = async (id: string) => {
     if (!confirm('Bạn có chắc chắn muốn xóa bài viết này?')) return
     const { error } = await supabase.from('posts').delete().eq('id', id)
-    if (!error) {
+    if (error) {
+      setMessage({ type: 'error', text: `Không thể xóa bài viết: ${error.message}` })
+    } else {
       fetchPosts()
       setMessage({ type: 'success', text: 'Đã xóa bài viết.' })
     }
@@ -438,7 +445,9 @@ export default function AdminPage() {
   const handleDeleteDocument = async (id: string) => {
     if (!confirm('Xóa tài liệu này khỏi danh sách?')) return
     const { error } = await supabase.from('documents').delete().eq('id', id)
-    if (!error) {
+    if (error) {
+      setMessage({ type: 'error', text: `Không thể xóa tài liệu: ${error.message}` })
+    } else {
       fetchDocuments()
       setMessage({ type: 'success', text: 'Đã xóa tài liệu.' })
     }
@@ -453,7 +462,7 @@ export default function AdminPage() {
   }
 
   // Tính danh sách lớp đã đọc / chưa đọc cho Modal đối soát
-  const ackMap = new Map(ackDetails.map((item) => [item.user_id, item.created_at]))
+  const ackMap = new Map(ackDetails.map((item) => [item.user_id, item.acknowledged_at]))
   const ackedClasses = classAccounts.filter((c) => ackMap.has(c.id))
   const unackedClasses = classAccounts.filter((c) => !ackMap.has(c.id))
 
