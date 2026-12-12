@@ -46,6 +46,9 @@ import {
   RotateCcw,
   Search,
   Archive,
+  ClipboardCheck,
+  Award,
+  ExternalLink,
 } from 'lucide-react'
 
 interface Post {
@@ -83,6 +86,30 @@ interface UserProfile {
 interface AckRecord {
   user_id: string
   acknowledged_at: string
+}
+
+interface TaskItem {
+  id: string
+  title: string
+  description: string
+  deadline: string
+  max_points: number
+  late_penalty: number
+  missing_penalty: number
+  target_type: 'class' | 'specific_users'
+  target_user_ids?: string[]
+  created_at: string
+}
+
+interface TaskSubmission {
+  id: string
+  task_id: string
+  user_id: string
+  note: string | null
+  proof_url: string | null
+  submitted_at: string
+  status: 'on_time' | 'late'
+  awarded_points: number
 }
 
 const compressImage = (file: File, maxWidth = 1280, quality = 0.8): Promise<File> => {
@@ -167,6 +194,18 @@ export default function AdminPage() {
   const [ackDetails, setAckDetails] = useState<AckRecord[]>([])
   const [loadingAckDetails, setLoadingAckDetails] = useState(false)
 
+  // State quản lý Nhiệm vụ & Điểm thi đua (Giai đoạn 3)
+  const [tasks, setTasks] = useState<TaskItem[]>([])
+  const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
+  const [taskTitle, setTaskTitle] = useState('')
+  const [taskDesc, setTaskDesc] = useState('')
+  const [taskDeadline, setTaskDeadline] = useState('')
+  const [taskMaxPoints, setTaskMaxPoints] = useState<number>(10)
+  const [taskLatePenalty, setTaskLatePenalty] = useState<number>(3)
+  const [taskMissingPenalty, setTaskMissingPenalty] = useState<number>(5)
+  const [submittingTask, setSubmittingTask] = useState(false)
+  const [inspectTask, setInspectTask] = useState<TaskItem | null>(null)
+
   // State quản lý tài khoản (45 Chi đoàn + Bí thư + Cá nhân)
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([])
   const [classSearch, setClassSearch] = useState('')
@@ -212,6 +251,7 @@ export default function AdminPage() {
       fetchPosts()
       fetchDocuments()
       fetchProfiles()
+      fetchTasksAndSubmissions()
     }
 
     initAdmin()
@@ -233,6 +273,17 @@ export default function AdminPage() {
       }))
       setPosts(formatted)
     }
+  }
+
+  const fetchTasksAndSubmissions = async () => {
+    const { data: tasksData } = await supabase
+      .from('tasks')
+      .select('*')
+      .order('deadline', { ascending: false })
+    if (tasksData) setTasks(tasksData as TaskItem[])
+
+    const { data: subsData } = await supabase.from('task_submissions').select('*')
+    if (subsData) setAllSubmissions(subsData as TaskSubmission[])
   }
 
   const fetchDocuments = async () => {
@@ -258,6 +309,48 @@ export default function AdminPage() {
   }
 
   const classAccounts = allProfiles.filter((p) => p.role === 'class_account')
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!taskDeadline) return
+    setSubmittingTask(true)
+    setMessage(null)
+
+    const { error } = await supabase.from('tasks').insert({
+      title: taskTitle.trim(),
+      description: taskDesc.trim(),
+      deadline: new Date(taskDeadline).toISOString(),
+      max_points: Number(taskMaxPoints),
+      late_penalty: Number(taskLatePenalty),
+      missing_penalty: Number(taskMissingPenalty),
+      target_type: 'class',
+    })
+
+    if (error) {
+      setMessage({ type: 'error', text: `Lỗi tạo nhiệm vụ: ${error.message}` })
+    } else {
+      setMessage({
+        type: 'success',
+        text: 'Đã giao nhiệm vụ mới cho 45 Chi đoàn thành công!',
+      })
+      setTaskTitle('')
+      setTaskDesc('')
+      setTaskDeadline('')
+      fetchTasksAndSubmissions()
+    }
+    setSubmittingTask(false)
+  }
+
+  const handleDeleteTask = async (id: string) => {
+    if (!confirm('Xóa nhiệm vụ này và toàn bộ bài nộp liên quan?')) return
+    const { error } = await supabase.from('tasks').delete().eq('id', id)
+    if (error) {
+      setMessage({ type: 'error', text: `Lỗi xóa nhiệm vụ: ${error.message}` })
+    } else {
+      fetchTasksAndSubmissions()
+      setMessage({ type: 'success', text: 'Đã xóa nhiệm vụ.' })
+    }
+  }
 
   const handleInspectPostAck = async (post: Post) => {
     setInspectPost(post)
@@ -431,7 +524,7 @@ export default function AdminPage() {
             pushInfo = ` (Đã gửi thông báo đẩy tới ${pushData.sent || 0} thiết bị)`
           }
         } catch {
-          // Không chặn luồng chính nếu gửi push lỗi mạng
+          // Bỏ qua nếu lỗi mạng push
         }
       }
 
@@ -577,6 +670,39 @@ export default function AdminPage() {
   const ackedClasses = targetPoolForInspect.filter((c) => ackMap.has(c.id))
   const unackedClasses = targetPoolForInspect.filter((c) => !ackMap.has(c.id))
 
+  // Tính bảng tổng hợp điểm thi đua tự động cho 45 Chi đoàn
+  const classScoreboard = classAccounts.map((cls) => {
+    let score = 0
+    let onTimeCount = 0
+    let lateCount = 0
+    let missingCount = 0
+
+    tasks.forEach((task) => {
+      const sub = allSubmissions.find(
+        (s) => s.task_id === task.id && s.user_id === cls.id
+      )
+      const isOverdue =
+        nowTimestamp > 0 && new Date(task.deadline).getTime() < nowTimestamp
+
+      if (sub) {
+        score += Number(sub.awarded_points || 0)
+        if (sub.status === 'on_time') onTimeCount += 1
+        else lateCount += 1
+      } else if (isOverdue) {
+        score -= Number(task.missing_penalty || 0)
+        missingCount += 1
+      }
+    })
+
+    return {
+      ...cls,
+      score,
+      onTimeCount,
+      lateCount,
+      missingCount,
+    }
+  })
+
   const filteredClasses = classAccounts.filter(
     (c) =>
       c.username.toLowerCase().includes(classSearch.toLowerCase().trim()) ||
@@ -597,7 +723,7 @@ export default function AdminPage() {
           Quản trị Văn học điện tử Đoàn Thanh niên
         </h1>
         <p className="text-sm text-slate-500">
-          Phát thông báo hỏa tốc, phân quyền đối tượng xem, đối soát Chi đoàn và quản lý văn bản
+          Phát thông báo hỏa tốc, giao nhiệm vụ chấm điểm tự động và quản lý 45 Chi đoàn
         </p>
       </div>
 
@@ -619,9 +745,10 @@ export default function AdminPage() {
       )}
 
       <Tabs defaultValue="posts" className="w-full">
-        <TabsList className="grid w-full max-w-xl grid-cols-3">
+        <TabsList className="grid w-full max-w-2xl grid-cols-4">
           <TabsTrigger value="posts">Thông báo & Hỏa tốc</TabsTrigger>
-          <TabsTrigger value="classes">45 Chi đoàn ({classAccounts.length})</TabsTrigger>
+          <TabsTrigger value="tasks">Nhiệm vụ & Thi đua</TabsTrigger>
+          <TabsTrigger value="classes">45 Chi đoàn</TabsTrigger>
           <TabsTrigger value="documents">Kho tài liệu</TabsTrigger>
         </TabsList>
 
@@ -958,7 +1085,236 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 2: QUẢN LÝ 45 CHI ĐOÀN */}
+        {/* TAB 2: GIAO NHIỆM VỤ & TỰ ĐỘNG TRỪ ĐIỂM THI ĐUA */}
+        <TabsContent value="tasks" className="space-y-6 mt-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <ClipboardCheck className="w-5 h-5 text-blue-600" />
+                Giao nhiệm vụ thi đua mới (Tự động chấm điểm & trừ điểm quá hạn)
+              </CardTitle>
+              <CardDescription>
+                Hệ thống tự động chấm điểm tối đa khi nộp đúng hạn, trừ điểm nếu nộp muộn và trừ điểm phạt nếu quá hạn chưa nộp
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleCreateTask} className="space-y-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="taskTitle">Tên nhiệm vụ</Label>
+                    <Input
+                      id="taskTitle"
+                      placeholder="VD: Nộp danh sách cảm tình Đoàn đợt 26/3"
+                      value={taskTitle}
+                      onChange={(e) => setTaskTitle(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="taskDeadline">Hạn chót nộp bài (Deadline)</Label>
+                    <Input
+                      id="taskDeadline"
+                      type="datetime-local"
+                      value={taskDeadline}
+                      onChange={(e) => setTaskDeadline(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-3.5 rounded-lg bg-slate-50 border">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-emerald-700 font-semibold">
+                      Điểm đúng hạn (+điểm)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={taskMaxPoints}
+                      onChange={(e) => setTaskMaxPoints(Number(e.target.value))}
+                      className="bg-white"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-amber-700 font-semibold">
+                      Mức trừ nộp muộn (-điểm)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={taskLatePenalty}
+                      onChange={(e) => setTaskLatePenalty(Number(e.target.value))}
+                      className="bg-white"
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-red-600 font-semibold">
+                      Mức phạt không nộp (-điểm)
+                    </Label>
+                    <Input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      value={taskMissingPenalty}
+                      onChange={(e) => setTaskMissingPenalty(Number(e.target.value))}
+                      className="bg-white"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="taskDesc">Yêu cầu cụ thể & Hướng dẫn nộp minh chứng</Label>
+                  <Textarea
+                    id="taskDesc"
+                    rows={3}
+                    placeholder="Ghi rõ nội dung cần báo cáo, định dạng link Google Drive / hình ảnh minh chứng..."
+                    value={taskDesc}
+                    onChange={(e) => setTaskDesc(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <Button
+                  type="submit"
+                  disabled={submittingTask}
+                  className="bg-blue-600 hover:bg-blue-700 text-white"
+                >
+                  {submittingTask ? 'Đang giao...' : 'Giao nhiệm vụ cho 45 Chi đoàn'}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* Danh sách nhiệm vụ đã giao */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Danh sách nhiệm vụ đã giao ({tasks.length})</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {tasks.length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-6">Chưa có nhiệm vụ nào.</p>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Nhiệm vụ</TableHead>
+                      <TableHead>Hạn chót</TableHead>
+                      <TableHead>Cơ chế điểm</TableHead>
+                      <TableHead>Tiến độ nộp</TableHead>
+                      <TableHead className="text-right">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {tasks.map((task) => {
+                      const taskSubs = allSubmissions.filter((s) => s.task_id === task.id)
+                      const isOverdue =
+                        nowTimestamp > 0 && new Date(task.deadline).getTime() < nowTimestamp
+
+                      return (
+                        <TableRow key={task.id}>
+                          <TableCell className="font-medium max-w-xs">{task.title}</TableCell>
+                          <TableCell className="text-xs">
+                            <span className={isOverdue ? 'text-red-600 font-semibold' : ''}>
+                              {new Date(task.deadline).toLocaleString('vi-VN', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                              })}
+                            </span>
+                          </TableCell>
+                          <TableCell className="text-xs space-x-1">
+                            <Badge className="bg-emerald-100 text-emerald-800">+{task.max_points}đ</Badge>
+                            <Badge className="bg-amber-100 text-amber-800">-{task.late_penalty}đ</Badge>
+                            <Badge className="bg-red-100 text-red-800">-{task.missing_penalty}đ</Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setInspectTask(task)}
+                              className="h-7 px-2 text-xs gap-1 text-blue-700 border-blue-200"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              {taskSubs.length} / {classAccounts.length || 45} lớp
+                            </Button>
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleDeleteTask(task.id)}
+                              className="text-red-600 hover:bg-red-50"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Bảng tổng hợp điểm thi đua tự động 45 Chi đoàn */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Award className="w-5 h-5 text-amber-600" />
+                Bảng tổng hợp điểm thi đua tự động (45 Chi đoàn)
+              </CardTitle>
+              <CardDescription>
+                Tự động tổng hợp điểm đúng hạn, trừ điểm nộp muộn và trừ điểm quá hạn chưa nộp trên toàn bộ nhiệm vụ
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Chi đoàn</TableHead>
+                    <TableHead className="text-center">Đúng hạn</TableHead>
+                    <TableHead className="text-center">Nộp muộn</TableHead>
+                    <TableHead className="text-center">Quá hạn chưa nộp</TableHead>
+                    <TableHead className="text-right">Tổng điểm nhiệm vụ</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {classScoreboard.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell className="font-bold uppercase text-blue-700">
+                        {row.username}
+                      </TableCell>
+                      <TableCell className="text-center text-emerald-700 font-semibold">
+                        {row.onTimeCount}
+                      </TableCell>
+                      <TableCell className="text-center text-amber-600 font-semibold">
+                        {row.lateCount}
+                      </TableCell>
+                      <TableCell className="text-center text-red-600 font-semibold">
+                        {row.missingCount}
+                      </TableCell>
+                      <TableCell className="text-right font-extrabold">
+                        <span className={row.score < 0 ? 'text-red-600' : 'text-slate-900'}>
+                          {row.score > 0 ? `+${row.score}` : row.score} đ
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* TAB 3: QUẢN LÝ 45 CHI ĐOÀN */}
         <TabsContent value="classes" className="space-y-6 mt-4">
           <Card>
             <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1023,7 +1379,7 @@ export default function AdminPage() {
           </Card>
         </TabsContent>
 
-        {/* TAB 3: QUẢN LÝ TÀI LIỆU */}
+        {/* TAB 4: QUẢN LÝ TÀI LIỆU */}
         <TabsContent value="documents" className="space-y-6 mt-4">
           <Card>
             <CardHeader>
@@ -1243,6 +1599,104 @@ export default function AdminPage() {
 
             <div className="p-3 border-t bg-slate-50 flex justify-end">
               <Button size="sm" onClick={() => setInspectPost(null)}>
+                Đóng
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL CHI TIẾT MINH CHỨNG & TRỪ ĐIỂM TỪNG CHI ĐOÀN CHO NHIỆM VỤ */}
+      {inspectTask && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col shadow-xl border">
+            <div className="p-4 border-b flex items-start justify-between gap-4">
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  Chi tiết nộp bài & điểm thi đua nhiệm vụ
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">{inspectTask.title}</p>
+              </div>
+              <button
+                onClick={() => setInspectTask(null)}
+                className="text-slate-400 hover:text-slate-700 p-1"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 overflow-y-auto flex-1">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Chi đoàn</TableHead>
+                    <TableHead>Trạng thái</TableHead>
+                    <TableHead>Báo cáo & Minh chứng</TableHead>
+                    <TableHead className="text-right">Điểm</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {classAccounts.map((cls) => {
+                    const sub = allSubmissions.find(
+                      (s) => s.task_id === inspectTask.id && s.user_id === cls.id
+                    )
+                    const isOverdue =
+                      nowTimestamp > 0 &&
+                      new Date(inspectTask.deadline).getTime() < nowTimestamp
+
+                    return (
+                      <TableRow key={cls.id}>
+                        <TableCell className="font-bold uppercase text-blue-700">
+                          {cls.username}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {sub?.status === 'on_time' ? (
+                            <Badge className="bg-emerald-100 text-emerald-800">Đúng hạn</Badge>
+                          ) : sub?.status === 'late' ? (
+                            <Badge className="bg-amber-100 text-amber-800">Nộp muộn</Badge>
+                          ) : isOverdue ? (
+                            <Badge className="bg-red-100 text-red-700">Quá hạn chưa nộp</Badge>
+                          ) : (
+                            <Badge variant="outline">Chưa nộp</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs max-w-xs space-y-1">
+                          {sub ? (
+                            <>
+                              <p className="text-slate-700">{sub.note}</p>
+                              {sub.proof_url && (
+                                <a
+                                  href={sub.proof_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium"
+                                >
+                                  <ExternalLink className="w-3 h-3" /> Link minh chứng
+                                </a>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right font-bold text-xs">
+                          {sub ? (
+                            <span className="text-emerald-700">+{sub.awarded_points}đ</span>
+                          ) : isOverdue ? (
+                            <span className="text-red-600">-{inspectTask.missing_penalty}đ</span>
+                          ) : (
+                            <span className="text-slate-400">0đ</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+
+            <div className="p-3 border-t bg-slate-50 flex justify-end">
+              <Button size="sm" onClick={() => setInspectTask(null)}>
                 Đóng
               </Button>
             </div>
