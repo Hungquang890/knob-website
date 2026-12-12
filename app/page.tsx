@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -53,35 +53,6 @@ const urlBase64ToUint8Array = (base64String: string) => {
   return outputArray
 }
 
-const playUrgentBeep = () => {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-    if (!AudioCtx) return
-    const ctx = new AudioCtx()
-    const now = ctx.currentTime
-
-    ;[0, 0.22].forEach((offset) => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'triangle'
-      osc.frequency.setValueAtTime(880, now + offset)
-      osc.frequency.exponentialRampToValueAtTime(1120, now + offset + 0.14)
-
-      gain.gain.setValueAtTime(0.18, now + offset)
-      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.16)
-
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      osc.start(now + offset)
-      osc.stop(now + offset + 0.17)
-    })
-  } catch {
-    // Bỏ qua nếu trình duyệt chặn autoplay audio trước khi tương tác
-  }
-}
-
 export default function HomePage() {
   const supabase = createClient()
   const [posts, setPosts] = useState<Post[]>([])
@@ -94,10 +65,82 @@ export default function HomePage() {
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [nowTimestamp, setNowTimestamp] = useState<number>(0)
 
+  // Ref dùng chung cho AudioContext và trạng thái bật/tắt chuông
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const soundEnabledRef = useRef<boolean>(true)
+
   // Trạng thái Web Push Notification trên thiết bị
   const [pushSupported, setPushSupported] = useState(false)
   const [pushSubscribed, setPushSubscribed] = useState(false)
   const [subscribingPush, setSubscribingPush] = useState(false)
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled
+  }, [soundEnabled])
+
+  // Mở khóa AudioContext ngay từ thao tác chạm/bấm đầu tiên trên trang
+  useEffect(() => {
+    const unlockAudio = () => {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+        if (!AudioCtx) return
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new AudioCtx()
+        }
+        if (audioCtxRef.current.state === 'suspended') {
+          audioCtxRef.current.resume()
+        }
+      } catch {
+        // Bỏ qua nếu trình duyệt chưa cho phép
+      }
+    }
+
+    window.addEventListener('pointerdown', unlockAudio)
+    window.addEventListener('keydown', unlockAudio)
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio)
+      window.removeEventListener('keydown', unlockAudio)
+    }
+  }, [])
+
+  const playUrgentBeep = useCallback(() => {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx()
+      }
+      const ctx = audioCtxRef.current
+      if (ctx.state === 'suspended') {
+        ctx.resume()
+      }
+
+      const now = ctx.currentTime
+      // Phát 3 nhịp chuông cảnh báo hỏa tốc rõ ràng
+      ;[0, 0.28, 0.56].forEach((offset) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(880, now + offset)
+        osc.frequency.exponentialRampToValueAtTime(1180, now + offset + 0.18)
+
+        gain.gain.setValueAtTime(0.28, now + offset)
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.22)
+
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+        osc.start(now + offset)
+        osc.stop(now + offset + 0.23)
+      })
+    } catch {
+      // Bỏ qua nếu trình duyệt chặn autoplay audio trước khi tương tác
+    }
+  }, [])
 
   useEffect(() => {
     setNowTimestamp(Date.now())
@@ -165,7 +208,7 @@ export default function HomePage() {
         { event: 'INSERT', schema: 'public', table: 'posts' },
         (payload) => {
           const newPost = payload.new as Post
-          if (newPost?.is_urgent && soundEnabled) {
+          if (newPost?.is_urgent && soundEnabledRef.current) {
             playUrgentBeep()
           }
           fetchData()
@@ -176,7 +219,7 @@ export default function HomePage() {
     return () => {
       supabase.removeChannel(channel)
     }
-  }, [supabase, soundEnabled, fetchData])
+  }, [supabase, playUrgentBeep, fetchData])
 
   const handleEnableDevicePush = async () => {
     if (!userId) {
