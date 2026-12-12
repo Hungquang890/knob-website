@@ -53,6 +53,60 @@ const urlBase64ToUint8Array = (base64String: string) => {
   return outputArray
 }
 
+// Tạo sẵn dữ liệu âm thanh WAV 3 nhịp chuông hỏa tốc (tương thích tốt trên cả mobile và desktop)
+const createUrgentAlertWavUrl = (): string => {
+  const sampleRate = 22050
+  const duration = 1.05
+  const numSamples = Math.floor(sampleRate * duration)
+  const dataSize = numSamples * 2
+  const buffer = new ArrayBuffer(44 + dataSize)
+  const view = new DataView(buffer)
+
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i))
+    }
+  }
+
+  writeStr(0, 'RIFF')
+  view.setUint32(4, 36 + dataSize, true)
+  writeStr(8, 'WAVE')
+  writeStr(12, 'fmt ')
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  writeStr(36, 'data')
+  view.setUint32(40, dataSize, true)
+
+  const beeps = [
+    { start: 0.0, end: 0.22 },
+    { start: 0.34, end: 0.56 },
+    { start: 0.68, end: 0.96 },
+  ]
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate
+    let sample = 0
+    for (const b of beeps) {
+      if (t >= b.start && t <= b.end) {
+        const localT = t - b.start
+        const freq = 920 + localT * 1100
+        const env = Math.min(1, localT * 40) * Math.max(0, 1 - (t - b.start) / (b.end - b.start))
+        sample = Math.sin(2 * Math.PI * freq * t) * 0.85 * env
+        break
+      }
+    }
+    view.setInt16(44 + i * 2, Math.max(-1, Math.min(1, sample)) * 32767, true)
+  }
+
+  const blob = new Blob([buffer], { type: 'audio/wav' })
+  return URL.createObjectURL(blob)
+}
+
 export default function HomePage() {
   const supabase = createClient()
   const [posts, setPosts] = useState<Post[]>([])
@@ -65,8 +119,8 @@ export default function HomePage() {
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [nowTimestamp, setNowTimestamp] = useState<number>(0)
 
-  // Ref dùng chung cho AudioContext và trạng thái bật/tắt chuông
-  const audioCtxRef = useRef<AudioContext | null>(null)
+  const urgentAudioRef = useRef<HTMLAudioElement | null>(null)
+  const audioUnlockedRef = useRef<boolean>(false)
   const soundEnabledRef = useRef<boolean>(true)
 
   // Trạng thái Web Push Notification trên thiết bị
@@ -78,67 +132,53 @@ export default function HomePage() {
     soundEnabledRef.current = soundEnabled
   }, [soundEnabled])
 
-  // Mở khóa AudioContext ngay từ thao tác chạm/bấm đầu tiên trên trang
+  // Khởi tạo thẻ Audio chuẩn và mở khóa ngay lần chạm/bấm đầu tiên trên màn hình
   useEffect(() => {
+    if (typeof window === 'undefined') return
+    const wavUrl = createUrgentAlertWavUrl()
+    const audio = new Audio(wavUrl)
+    audio.preload = 'auto'
+    urgentAudioRef.current = audio
+
     const unlockAudio = () => {
-      try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-        if (!AudioCtx) return
-        if (!audioCtxRef.current) {
-          audioCtxRef.current = new AudioCtx()
-        }
-        if (audioCtxRef.current.state === 'suspended') {
-          audioCtxRef.current.resume()
-        }
-      } catch {
-        // Bỏ qua nếu trình duyệt chưa cho phép
-      }
+      if (audioUnlockedRef.current || !urgentAudioRef.current) return
+      const el = urgentAudioRef.current
+      el.muted = true
+      el.play()
+        .then(() => {
+          el.pause()
+          el.currentTime = 0
+          el.muted = false
+          audioUnlockedRef.current = true
+        })
+        .catch(() => {
+          el.muted = false
+        })
     }
 
     window.addEventListener('pointerdown', unlockAudio)
+    window.addEventListener('touchstart', unlockAudio, { passive: true })
     window.addEventListener('keydown', unlockAudio)
     return () => {
       window.removeEventListener('pointerdown', unlockAudio)
+      window.removeEventListener('touchstart', unlockAudio)
       window.removeEventListener('keydown', unlockAudio)
+      URL.revokeObjectURL(wavUrl)
     }
   }, [])
 
   const playUrgentBeep = useCallback(() => {
+    const el = urgentAudioRef.current
+    if (!el) return
     try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
-      if (!AudioCtx) return
-
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioCtx()
-      }
-      const ctx = audioCtxRef.current
-      if (ctx.state === 'suspended') {
-        ctx.resume()
-      }
-
-      const now = ctx.currentTime
-      // Phát 3 nhịp chuông cảnh báo hỏa tốc rõ ràng
-      ;[0, 0.28, 0.56].forEach((offset) => {
-        const osc = ctx.createOscillator()
-        const gain = ctx.createGain()
-        osc.type = 'sawtooth'
-        osc.frequency.setValueAtTime(880, now + offset)
-        osc.frequency.exponentialRampToValueAtTime(1180, now + offset + 0.18)
-
-        gain.gain.setValueAtTime(0.28, now + offset)
-        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.22)
-
-        osc.connect(gain)
-        gain.connect(ctx.destination)
-        osc.start(now + offset)
-        osc.stop(now + offset + 0.23)
+      el.muted = false
+      el.volume = 1.0
+      el.currentTime = 0
+      el.play().catch((err) => {
+        console.warn('Trình duyệt chưa mở khóa âm thanh tự động:', err)
       })
     } catch {
-      // Bỏ qua nếu trình duyệt chặn autoplay audio trước khi tương tác
+      // Bỏ qua lỗi nếu thiết bị chặn phát âm thanh
     }
   }, [])
 
@@ -208,7 +248,7 @@ export default function HomePage() {
         { event: 'INSERT', schema: 'public', table: 'posts' },
         (payload) => {
           const newPost = payload.new as Post
-          if (newPost?.is_urgent && soundEnabledRef.current) {
+          if (Boolean(newPost?.is_urgent) && soundEnabledRef.current) {
             playUrgentBeep()
           }
           fetchData()
