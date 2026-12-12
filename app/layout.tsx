@@ -6,8 +6,8 @@ import Navbar from '@/components/Navbar'
 const inter = Inter({ subsets: ['latin', 'vietnamese'] })
 
 export const metadata: Metadata = {
-  title: 'Cổng thông tin CLB KNOB - THPT Thái Phiên',
-  description: 'Hệ thống thông báo, sự kiện và tài liệu nội bộ Đoàn trường THPT Thái Phiên',
+  title: 'Văn học điện tử Đoàn Thanh niên - THPT Thái Phiên',
+  description: 'Hệ thống thông báo hỏa tốc, nhiệm vụ thi đua và văn bản điện tử Đoàn Thanh niên THPT Thái Phiên',
 }
 
 export default function RootLayout({

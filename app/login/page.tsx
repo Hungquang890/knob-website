@@ -22,7 +22,6 @@ export default function LoginPage() {
     setLoading(true)
     setError(null)
 
-    // Tự động nối đuôi @knob.local nếu người dùng chỉ nhập tên lớp (vd: 10a1) hoặc admin
     const formattedEmail = username.includes('@')
       ? username.trim().toLowerCase()
       : `${username.trim().toLowerCase()}@knob.local`
@@ -39,7 +38,6 @@ export default function LoginPage() {
     }
 
     if (data.user) {
-      // Kiểm tra role để điều hướng đúng trang
       const { data: profile } = await supabase
         .from('profiles')
         .select('role')
@@ -47,7 +45,7 @@ export default function LoginPage() {
         .single()
 
       router.refresh()
-      if (profile?.role === 'admin') {
+      if (profile?.role === 'admin' || profile?.role === 'youth_secretary') {
         router.push('/admin')
       } else {
         router.push('/')
@@ -59,14 +57,14 @@ export default function LoginPage() {
     <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4">
       <Card className="w-full max-w-md shadow-lg border-slate-200">
         <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto w-12 h-12 bg-blue-600 text-white rounded-xl flex items-center justify-center font-bold text-xl shadow-sm">
-            K
+          <div className="mx-auto w-12 h-12 bg-blue-600 text-white rounded-xl flex items-center justify-center font-bold text-base shadow-sm">
+            ĐTN
           </div>
-          <CardTitle className="text-2xl font-bold text-slate-900">
-            Cổng thông tin CLB KNOB
+          <CardTitle className="text-xl font-bold text-slate-900">
+            Văn học điện tử Đoàn Thanh niên
           </CardTitle>
           <CardDescription>
-            Đăng nhập bằng tài khoản Chi đoàn hoặc Ban quản trị THPT Thái Phiên
+            Đăng nhập bằng tài khoản Chi đoàn, Bí thư Đoàn trường hoặc Quản trị viên
           </CardDescription>
         </CardHeader>
 
@@ -80,7 +78,7 @@ export default function LoginPage() {
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="username">Tên đăng nhập (Mã chi đoàn)</Label>
+              <Label htmlFor="username">Tên đăng nhập (Mã chi đoàn / Tài khoản)</Label>
               <div className="relative">
                 <User className="w-4 h-4 absolute left-3 top-3 text-slate-400" />
                 <Input
