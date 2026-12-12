@@ -31,7 +31,7 @@ export async function proxy(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser()
 
-  // Bảo vệ các đường dẫn bắt đầu bằng /admin
+  // Bảo vệ các đường dẫn bắt đầu bằng /admin (cho phép admin và Bí thư Đoàn trường)
   if (request.nextUrl.pathname.startsWith('/admin')) {
     if (!user) {
       return NextResponse.redirect(new URL('/login', request.url))
@@ -44,7 +44,7 @@ export async function proxy(request: NextRequest) {
       .eq('id', user.id)
       .single()
 
-    if (profile?.role !== 'admin') {
+    if (profile?.role !== 'admin' && profile?.role !== 'youth_secretary') {
       return NextResponse.redirect(new URL('/', request.url))
     }
   }

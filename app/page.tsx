@@ -41,10 +41,11 @@ interface Post {
   created_at: string
 }
 
-// Hàm phát âm thanh cảnh báo hỏa tốc bằng Web Audio API (không cần file mp3 rời)
 const playUrgentBeep = () => {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!AudioCtx) return
     const ctx = new AudioCtx()
     const now = ctx.currentTime
@@ -65,7 +66,7 @@ const playUrgentBeep = () => {
       osc.stop(now + offset + 0.17)
     })
   } catch {
-    // Bỏ qua nếu trình duyệt chặn autoplay audio trước khi người dùng tương tác
+    // Bỏ qua nếu trình duyệt chặn autoplay audio trước khi tương tác
   }
 }
 
@@ -79,6 +80,11 @@ export default function HomePage() {
   const [ackedPostIds, setAckedPostIds] = useState<string[]>([])
   const [submittingAck, setSubmittingAck] = useState<string | null>(null)
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [nowTimestamp, setNowTimestamp] = useState<number>(0)
+
+  useEffect(() => {
+    setNowTimestamp(Date.now())
+  }, [])
 
   const fetchData = useCallback(async () => {
     setLoading(true)
@@ -107,7 +113,6 @@ export default function HomePage() {
       }
     }
 
-    // RLS trên Supabase tự động chỉ trả về các bài viết user được phép xem
     const { data: postsData } = await supabase
       .from('posts')
       .select('*')
@@ -125,7 +130,6 @@ export default function HomePage() {
     fetchData()
   }, [fetchData])
 
-  // Lắng nghe Realtime khi có Thông báo hỏa tốc mới được đăng
   useEffect(() => {
     const channel = supabase
       .channel('urgent-posts-realtime')
@@ -214,9 +218,11 @@ export default function HomePage() {
     }
   }
 
-  const now = new Date()
   const isPostArchived = (post: Post) =>
-    post.is_archived || (post.expires_at ? new Date(post.expires_at) < now : false)
+    post.is_archived ||
+    (post.expires_at && nowTimestamp > 0
+      ? new Date(post.expires_at).getTime() < nowTimestamp
+      : false)
 
   const filteredPosts = posts.filter((post) => {
     const archived = isPostArchived(post)
