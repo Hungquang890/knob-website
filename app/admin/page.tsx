@@ -413,10 +413,32 @@ export default function AdminPage() {
     if (error) {
       setMessage({ type: 'error', text: `Lỗi đăng bài: ${error.message}` })
     } else {
+      let pushInfo = ''
+      if (isUrgent) {
+        try {
+          const pushRes = await fetch('/api/push/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: title.trim(),
+              content: content.trim(),
+              visibility,
+              targetUserIds: visibility === 'specific_users' ? selectedTargetIds : [],
+            }),
+          })
+          const pushData = await pushRes.json()
+          if (pushRes.ok) {
+            pushInfo = ` (Đã gửi thông báo đẩy tới ${pushData.sent || 0} thiết bị)`
+          }
+        } catch {
+          // Không chặn luồng chính nếu gửi push lỗi mạng
+        }
+      }
+
       setMessage({
         type: 'success',
         text: isUrgent
-          ? 'Đã phát THÔNG BÁO HỎA TỐC thành công!'
+          ? `Đã phát THÔNG BÁO HỎA TỐC thành công!${pushInfo}`
           : 'Đã đăng bài viết / thông báo thành công!',
       })
       setTitle('')
@@ -546,7 +568,6 @@ export default function AdminPage() {
     }
   }
 
-  // Xác định danh sách đối tượng cần đọc cho Modal đối soát
   const targetPoolForInspect =
     inspectPost?.visibility === 'specific_users' && inspectPost.target_user_ids?.length
       ? allProfiles.filter((u) => inspectPost.target_user_ids?.includes(u.id))
@@ -618,7 +639,6 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent>
               <form onSubmit={handleCreatePost} className="space-y-4">
-                {/* Hộp bật Thông báo Hỏa tốc */}
                 <div className="p-3.5 rounded-lg border border-red-200 bg-red-50/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <label className="flex items-start sm:items-center gap-2.5 cursor-pointer">
                     <input
@@ -638,7 +658,7 @@ export default function AdminPage() {
                         GỬI THÔNG BÁO HỎA TỐC
                       </span>
                       <p className="text-xs text-red-600 mt-0.5">
-                        Ghim lên đầu trang với nền đỏ cảnh báo, phát chuông báo hiệu và tự động yêu cầu xác nhận đọc
+                        Ghim lên đầu trang với nền đỏ cảnh báo, phát chuông báo hiệu, đẩy thông báo về điện thoại và tự động yêu cầu xác nhận đọc
                       </p>
                     </div>
                   </label>
@@ -687,7 +707,6 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {/* Phân quyền 4 đối tượng người xem */}
                 <div className="space-y-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
                     <div className="space-y-1.5">

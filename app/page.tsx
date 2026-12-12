@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/card'
 import {
   Bell,
+  BellRing,
   Calendar,
   CheckCircle2,
   Lock,
@@ -39,6 +40,17 @@ interface Post {
   expires_at?: string | null
   require_ack: boolean
   created_at: string
+}
+
+const urlBase64ToUint8Array = (base64String: string) => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = window.atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
 }
 
 const playUrgentBeep = () => {
@@ -82,8 +94,23 @@ export default function HomePage() {
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [nowTimestamp, setNowTimestamp] = useState<number>(0)
 
+  // Trạng thái Web Push Notification trên thiết bị
+  const [pushSupported, setPushSupported] = useState(false)
+  const [pushSubscribed, setPushSubscribed] = useState(false)
+  const [subscribingPush, setSubscribingPush] = useState(false)
+
   useEffect(() => {
     setNowTimestamp(Date.now())
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window) {
+      setPushSupported(true)
+      navigator.serviceWorker
+        .register('/sw.js')
+        .then(async (reg) => {
+          const existingSub = await reg.pushManager.getSubscription()
+          if (existingSub) setPushSubscribed(true)
+        })
+        .catch(() => {})
+    }
   }, [])
 
   const fetchData = useCallback(async () => {
@@ -150,6 +177,59 @@ export default function HomePage() {
       supabase.removeChannel(channel)
     }
   }, [supabase, soundEnabled, fetchData])
+
+  const handleEnableDevicePush = async () => {
+    if (!userId) {
+      alert('Vui lòng đăng nhập tài khoản Chi đoàn hoặc cá nhân trước khi bật thông báo thiết bị!')
+      return
+    }
+    const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+    if (!vapidPublicKey) {
+      alert('Hệ thống chưa cấu hình NEXT_PUBLIC_VAPID_PUBLIC_KEY.')
+      return
+    }
+
+    setSubscribingPush(true)
+    try {
+      const permission = await Notification.requestPermission()
+      if (permission !== 'granted') {
+        alert('Bạn đã từ chối quyền thông báo trên trình duyệt. Hãy bật lại trong cài đặt trang web.')
+        setSubscribingPush(false)
+        return
+      }
+
+      const registration = await navigator.serviceWorker.ready
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      })
+
+      const subJson = subscription.toJSON()
+      if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+        throw new Error('Không lấy được khóa bảo mật từ thiết bị.')
+      }
+
+      const { error } = await supabase.from('push_subscriptions').upsert(
+        {
+          user_id: userId,
+          endpoint: subJson.endpoint,
+          p256dh: subJson.keys.p256dh,
+          auth: subJson.keys.auth,
+          user_agent: navigator.userAgent,
+        },
+        { onConflict: 'endpoint' }
+      )
+
+      if (error) throw error
+
+      setPushSubscribed(true)
+      alert('Đã bật thông báo hỏa tốc trên thiết bị này thành công!')
+    } catch (err: any) {
+      alert(`Không thể bật thông báo thiết bị: ${err?.message || 'Lỗi không xác định'}`)
+    } finally {
+      setSubscribingPush(false)
+    }
+  }
 
   const handleAcknowledge = async (postId: string) => {
     if (!userId || ackedPostIds.includes(postId)) return
@@ -247,7 +327,30 @@ export default function HomePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          {pushSupported && userId && (
+            <Button
+              size="sm"
+              variant={pushSubscribed ? 'outline' : 'default'}
+              disabled={subscribingPush || pushSubscribed}
+              onClick={handleEnableDevicePush}
+              className={
+                pushSubscribed
+                  ? 'text-xs gap-1.5 border-emerald-200 text-emerald-700 bg-emerald-50/70'
+                  : 'text-xs gap-1.5 bg-red-600 hover:bg-red-700 text-white'
+              }
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>
+                {subscribingPush
+                  ? 'Đang kích hoạt...'
+                  : pushSubscribed
+                    ? 'Đã bật thông báo thiết bị'
+                    : 'Nhận thông báo trên máy này'}
+              </span>
+            </Button>
+          )}
+
           <Button
             size="sm"
             variant="outline"
