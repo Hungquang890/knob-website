@@ -348,7 +348,9 @@ export default function AdminPage() {
     canCreateTasks: ['admin', 'youth_secretary', 'standing_committee'].includes(
       currentUserRole
     ),
-    canResetPasswords: ['admin', 'youth_secretary'].includes(currentUserRole),
+    canCreateUsers: currentUserRole === 'admin',
+    canDeleteUsers: currentUserRole === 'admin',
+    canResetPasswords: currentUserRole === 'admin',
     canManageRoles: ['admin', 'youth_secretary'].includes(currentUserRole),
   }
 
@@ -436,7 +438,7 @@ export default function AdminPage() {
 
   const handleCreateNewUser = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (creatingUser) return
+    if (creatingUser || !permissions.canCreateUsers) return
 
     const cleanUsername = newUsername.trim().toLowerCase()
     if (cleanUsername.length < 2) {
@@ -497,7 +499,7 @@ export default function AdminPage() {
 
   const handleConfirmResetPassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!resetTargetUser || submittingReset) return
+    if (!resetTargetUser || submittingReset || !permissions.canResetPasswords) return
 
     if (resetPasswordInput.trim().length < 6) {
       setMessage({
@@ -545,17 +547,17 @@ export default function AdminPage() {
   }
 
   const handleDeleteUser = async (user: UserProfile) => {
+    if (!permissions.canDeleteUsers) {
+      setMessage({
+        type: 'error',
+        text: 'Chỉ Quản trị viên Hệ thống (Admin) mới có quyền xóa tài khoản.',
+      })
+      return
+    }
     if (user.id === currentUserId) {
       setMessage({
         type: 'error',
         text: 'Bạn không thể tự xóa tài khoản của chính mình.',
-      })
-      return
-    }
-    if (user.role === 'admin' && currentUserRole !== 'admin') {
-      setMessage({
-        type: 'error',
-        text: 'Chỉ Quản trị viên Hệ thống (Admin) mới có thể xóa tài khoản Admin.',
       })
       return
     }
@@ -1874,7 +1876,9 @@ export default function AdminPage() {
                     Quản lý tài khoản Chi đoàn ({classAccounts.length})
                   </CardTitle>
                   <CardDescription>
-                    Đặt lại mật khẩu mới (mặc định ThaiPhien@2026 hoặc tự nhập) khi Bí thư lớp quên mật khẩu
+                    {permissions.canResetPasswords
+                      ? 'Đặt lại mật khẩu mới (mặc định ThaiPhien@2026 hoặc tự nhập) khi Bí thư lớp quên mật khẩu'
+                      : 'Danh sách tài khoản các Chi đoàn trực thuộc hệ thống'}
                   </CardDescription>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -1921,7 +1925,7 @@ export default function AdminPage() {
                               Đặt lại mật khẩu
                             </Button>
                           ) : (
-                            <span className="text-xs text-slate-400">Không có quyền</span>
+                            <span className="text-xs text-slate-400">Chỉ Admin</span>
                           )}
                         </TableCell>
                       </TableRow>
@@ -2073,7 +2077,7 @@ export default function AdminPage() {
 
           {/* TAB 5: CẤP TÀI KHOẢN MỚI, PHÂN QUYỀN, RESET MẬT KHẨU & XÓA TÀI KHOẢN */}
           <TabsContent value="roles" className="space-y-6 mt-4">
-            {permissions.canManageRoles && (
+            {permissions.canCreateUsers && (
               <Card className="border-slate-200/90 shadow-sm bg-white">
                 <CardHeader className="border-b border-slate-100 pb-4">
                   <CardTitle className="text-lg flex items-center gap-2 text-slate-900">
@@ -2130,11 +2134,9 @@ export default function AdminPage() {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {currentUserRole === 'admin' && (
-                              <SelectItem value="admin">
-                                Quản trị viên Hệ thống
-                              </SelectItem>
-                            )}
+                            <SelectItem value="admin">
+                              Quản trị viên Hệ thống
+                            </SelectItem>
                             <SelectItem value="youth_secretary">
                               Bí thư / Phó Bí thư Đoàn
                             </SelectItem>
@@ -2200,10 +2202,10 @@ export default function AdminPage() {
                 <div>
                   <CardTitle className="text-lg flex items-center gap-2">
                     <UserCog className="w-5 h-5 text-[#003A70]" />
-                    Danh sách nhân sự, Phân quyền & Cấp lại mật khẩu ({allProfiles.length})
+                    Danh sách nhân sự & Phân quyền ({allProfiles.length})
                   </CardTitle>
                   <CardDescription>
-                    Bổ nhiệm chức danh, đặt lại mật khẩu khi nhân sự/Chi đoàn quên mật khẩu hoặc xóa tài khoản không còn sử dụng
+                    Bổ nhiệm chức danh nhân sự trên hệ thống (Việc cấp mới, xóa tài khoản và đặt lại mật khẩu do Quản trị viên Hệ thống thực hiện)
                   </CardDescription>
                 </div>
                 <div className="relative w-full sm:w-64">
@@ -2302,16 +2304,18 @@ export default function AdminPage() {
                                     </Button>
                                   )}
 
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    disabled={deletingUserId === u.id}
-                                    onClick={() => handleDeleteUser(u)}
-                                    title={`Xóa vĩnh viễn tài khoản ${u.username.toUpperCase()}`}
-                                    className="h-8 px-2 text-[#C8102E] hover:text-red-700 hover:bg-red-50 shrink-0"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </Button>
+                                  {permissions.canDeleteUsers && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={deletingUserId === u.id}
+                                      onClick={() => handleDeleteUser(u)}
+                                      title={`Xóa vĩnh viễn tài khoản ${u.username.toUpperCase()}`}
+                                      className="h-8 px-2 text-[#C8102E] hover:text-red-700 hover:bg-red-50 shrink-0"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </Button>
+                                  )}
                                 </div>
                               ) : (
                                 <span className="text-xs text-slate-400">

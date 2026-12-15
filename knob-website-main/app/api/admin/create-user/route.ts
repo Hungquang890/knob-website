@@ -31,9 +31,10 @@ export async function POST(request: Request) {
       .eq('id', caller.id)
       .single()
 
-    if (!callerProfile || !['admin', 'youth_secretary'].includes(callerProfile.role)) {
+    // Chỉ cho phép Quản trị viên Hệ thống (admin) cấp phát tài khoản
+    if (!callerProfile || callerProfile.role !== 'admin') {
       return NextResponse.json(
-        { error: 'Tài khoản của bạn không có quyền cấp phát người dùng mới.' },
+        { error: 'Chỉ Quản trị viên Hệ thống (Admin) mới có quyền cấp phát người dùng mới.' },
         { status: 403 }
       )
     }
@@ -64,13 +65,6 @@ export async function POST(request: Request) {
 
     if (!ALLOWED_ROLES.includes(role)) {
       return NextResponse.json({ error: 'Vai trò phân quyền không hợp lệ.' }, { status: 400 })
-    }
-
-    if (role === 'admin' && callerProfile.role !== 'admin') {
-      return NextResponse.json(
-        { error: 'Chỉ Quản trị viên Hệ thống (Admin) mới được phép tạo tài khoản Admin.' },
-        { status: 403 }
-      )
     }
 
     // 3. Khởi tạo Admin Client bằng Service Role Key
