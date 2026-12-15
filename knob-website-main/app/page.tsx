@@ -178,7 +178,7 @@ const createUrgentAlertWavUrl = (): string => {
 }
 
 export default function HomePage() {
-  const supabase = createClient()
+  const [supabase] = useState(() => createClient())
   const [posts, setPosts] = useState<Post[]>([])
   const [topClasses, setTopClasses] = useState<ClassRankItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -207,6 +207,26 @@ export default function HomePage() {
   useEffect(() => {
     soundEnabledRef.current = soundEnabled
   }, [soundEnabled])
+
+  // Điều khiển Lightbox bằng bàn phím (Escape, mũi tên trái/phải)
+  useEffect(() => {
+    if (lightboxIndex === null) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxIndex(null)
+      } else if (e.key === 'ArrowLeft') {
+        setLightboxIndex((prev) =>
+          prev === null ? null : (prev - 1 + CAMPUS_PHOTOS.length) % CAMPUS_PHOTOS.length
+        )
+      } else if (e.key === 'ArrowRight') {
+        setLightboxIndex((prev) =>
+          prev === null ? null : (prev + 1) % CAMPUS_PHOTOS.length
+        )
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [lightboxIndex])
 
   // Mở khóa âm thanh hỏa tốc ngay lần chạm đầu tiên
   useEffect(() => {
@@ -558,19 +578,19 @@ export default function HomePage() {
       />
 
       <div className="relative z-10 container mx-auto max-w-6xl px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-5">
-        {/* 1. BÌA ẤN PHẨM ĐẶC TRƯNG THPT THÁI PHIÊN (ẢNH SÂN TRƯỜNG SÁNG RÕ & SẮC NÉT) */}
+        {/* 1. BÌA ẤN PHẨM ĐẶC TRƯNG THPT THÁI PHIÊN */}
         <section className="relative overflow-hidden rounded-3xl bg-[#002855] text-white shadow-xl border border-amber-400/30">
-          {/* Ảnh toàn cảnh sân trường & cờ Tổ quốc hiện rõ nét */}
+          {/* Ảnh toàn cảnh sân trường & cờ Tổ quốc */}
           <img
             src="/school/hero-campus.jpg"
             alt="Toàn cảnh sân trường THPT Thái Phiên"
-            className="absolute inset-0 w-full h-full object-cover object-center opacity-70"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
           />
 
-          {/* Lớp phủ chuyển sắc Xanh Hải Cảng dịu nhẹ giúp ảnh sân trường nổi khối mà chữ vẫn sắc nét */}
-          <div className="absolute inset-0 bg-gradient-to-br from-[#001836]/82 via-[#002E63]/68 to-[#004A8F]/62" />
+          {/* Lớp phủ chuyển sắc: đậm ở bên trái để nổi bật chữ, dịu dần về bên phải */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#001229]/92 via-[#00234A]/75 to-[#002855]/35" />
 
-          {/* Dải lụa Đỏ Phượng Vĩ - Vàng Sao chạy dọc cạnh trái tạo điểm nhấn bản sắc */}
+          {/* Dải lụa Đỏ Phượng Vĩ - Vàng Sao chạy dọc cạnh trái */}
           <div className="absolute inset-y-0 left-0 w-1.5 sm:w-2 bg-gradient-to-b from-[#E63946] via-[#F59E0B] to-[#0054A6]" />
 
           {/* Huy hiệu tròn truyền thống 1960 chìm nghệ thuật bên góc phải */}
@@ -590,22 +610,24 @@ export default function HomePage() {
 
           <div className="relative p-5 sm:p-6 md:p-7 pl-6 sm:pl-9">
             <div className="flex flex-col lg:flex-row lg:items-stretch justify-between gap-5">
-              {/* Cột trái: Tiêu đề ấn phẩm, Khẩu hiệu & Dải trạng thái cân đối */}
-              <div className="flex flex-col justify-between space-y-3.5 max-w-2xl">
+              {/* Cột trái: Nhãn ngữ cảnh, Tiêu đề, Hành động chính & Trạng thái */}
+              <div className="flex flex-col justify-between space-y-4 max-w-2xl">
                 <div className="space-y-3">
+                  {/* Hàng 1: Nhãn nhận diện */}
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-sm border border-red-400/40">
                       <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
                       <span>THPT THÁI PHIÊN • TỪ 1960</span>
                     </span>
                     {schoolYearLabel && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#001836]/65 backdrop-blur-xs px-3 py-1 text-[11px] font-semibold text-amber-200 border border-white/25">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#00152E]/75 backdrop-blur-xs px-3 py-1 text-[11px] font-semibold text-amber-200 border border-white/25">
                         <Clock className="w-3 h-3" />
                         <span>Năm học {schoolYearLabel}</span>
                       </span>
                     )}
                   </div>
 
+                  {/* Hàng 2: Tiêu đề & Đoạn dẫn */}
                   <div>
                     <h1 className="text-2xl sm:text-3xl md:text-[33px] font-black tracking-tight leading-[1.18] text-white drop-shadow-sm">
                       Ấn phẩm Văn học Điện tử &{' '}
@@ -617,8 +639,8 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                {/* Cụm nút tác vụ nhanh & Chỉ báo kết nối trực tuyến */}
-                <div className="pt-1 space-y-2.5">
+                {/* Hàng 3 & 4: Cụm nút hành động gọn & Dải trạng thái kết nối */}
+                <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {isManager && (
                       <Link href="/admin">
@@ -639,7 +661,7 @@ export default function HomePage() {
                         onClick={handleEnableDevicePush}
                         className={
                           pushSubscribed
-                            ? 'text-xs gap-1.5 bg-emerald-600/80 hover:bg-emerald-600/90 text-white border border-emerald-300/50 backdrop-blur-xs rounded-xl'
+                            ? 'text-xs gap-1.5 bg-emerald-600/85 hover:bg-emerald-600 text-white border border-emerald-300/50 backdrop-blur-xs rounded-xl'
                             : 'text-xs gap-1.5 bg-[#C8102E] hover:bg-red-600 text-white font-bold shadow-md rounded-xl'
                         }
                       >
@@ -654,9 +676,8 @@ export default function HomePage() {
                       </Button>
                     )}
 
-                    <Button
-                      size="sm"
-                      variant="secondary"
+                    <button
+                      type="button"
                       title={
                         soundEnabled
                           ? 'Đang bật chuông cảnh báo khi có công điện hỏa tốc mới (Bấm để tắt)'
@@ -667,24 +688,24 @@ export default function HomePage() {
                         setSoundEnabled(next)
                         if (next) playUrgentBeep()
                       }}
-                      className="text-xs gap-1.5 bg-[#00152E]/75 hover:bg-[#00152E]/90 text-white border border-white/25 backdrop-blur-xs rounded-xl"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-[#00152E]/75 hover:bg-[#00152E]/95 text-sky-100 border border-white/20 backdrop-blur-xs transition-colors"
                     >
                       {soundEnabled ? (
                         <>
                           <Volume2 className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Chuông báo hỏa tốc: Bật</span>
+                          <span>Chuông: Bật</span>
                         </>
                       ) : (
                         <>
-                          <VolumeX className="w-3.5 h-3.5 text-sky-200" />
-                          <span>Chuông báo hỏa tốc: Tắt</span>
+                          <VolumeX className="w-3.5 h-3.5 text-slate-300" />
+                          <span>Chuông: Tắt</span>
                         </>
                       )}
-                    </Button>
+                    </button>
                   </div>
 
-                  {/* Dòng trạng thái đồng bộ giúp cân đối chiều cao với cụm 3 thẻ bên phải */}
-                  <div className="inline-flex items-center gap-2 text-[11px] text-sky-100/90 bg-[#00152E]/50 border border-white/15 rounded-lg px-2.5 py-1">
+                  {/* Dòng trạng thái kết nối */}
+                  <div className="inline-flex items-center gap-2 text-[11px] text-sky-100/90 bg-[#00152E]/60 border border-white/15 rounded-lg px-2.5 py-1">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                     <span>
                       Kết nối trực tuyến 45 Chi đoàn • Tự động phát chuông khi có công điện khẩn
@@ -709,7 +730,13 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <div className="rounded-2xl bg-[#8A0B20]/90 backdrop-blur-md border border-red-300/45 px-3 py-2 flex items-center justify-between shadow-md">
+                <div
+                  className={`rounded-2xl backdrop-blur-md px-3 py-2 flex items-center justify-between shadow-md border ${
+                    urgentCount > 0
+                      ? 'bg-[#8A0B20]/92 border-red-300/50'
+                      : 'bg-[#00152E]/85 border-white/20'
+                  }`}
+                >
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-red-100 font-semibold">
                       Hỏa tốc
@@ -718,7 +745,11 @@ export default function HomePage() {
                       {urgentCount}
                     </p>
                   </div>
-                  <div className="h-8 w-8 rounded-xl bg-[#C8102E] flex items-center justify-center shadow-xs">
+                  <div
+                    className={`h-8 w-8 rounded-xl flex items-center justify-center ${
+                      urgentCount > 0 ? 'bg-[#C8102E]' : 'bg-white/10'
+                    }`}
+                  >
                     <AlertCircle className="w-4 h-4 text-white" />
                   </div>
                 </div>
@@ -742,18 +773,18 @@ export default function HomePage() {
               </div>
             </div>
           </div>
-
-          {/* Dải tin tiêu điểm chân bìa */}
-          {tickerPost && (
-            <div className="relative bg-[#001229]/95 border-t border-white/15 px-4 sm:px-8 py-2 flex items-center gap-2.5 text-xs">
-              <span className="inline-flex items-center gap-1 font-bold uppercase text-[10px] tracking-wider px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
-                <Radio className="w-3 h-3 animate-pulse" />
-                Mới nhất
-              </span>
-              <p className="truncate text-sky-100 font-medium">{tickerPost.title}</p>
-            </div>
-          )}
         </section>
+
+        {/* DẢI TIN MỚI NHẤT TÁCH RIÊNG NGAY DƯỚI HERO */}
+        {tickerPost && (
+          <div className="rounded-2xl bg-[#001836] text-white border border-amber-400/25 px-4 py-2.5 flex items-center gap-2.5 text-xs shadow-sm">
+            <span className="inline-flex items-center gap-1 font-bold uppercase text-[10px] tracking-wider px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
+              <Radio className="w-3 h-3 animate-pulse" />
+              Mới nhất
+            </span>
+            <p className="truncate text-sky-100 font-medium">{tickerPost.title}</p>
+          </div>
+        )}
 
         {/* 2. THANH CHUYÊN MỤC 1 HÀNG VUỐT NGANG MƯỢT MÀ */}
         <div className="sticky top-2 z-20 bg-white/95 backdrop-blur-md p-2 rounded-2xl border border-slate-200/90 shadow-sm">
@@ -768,6 +799,7 @@ export default function HomePage() {
             ].map((tab) => {
               const isActive = activeTab === tab.id
               const isUrgentTab = tab.id === 'urgent'
+              const hasUrgentItems = isUrgentTab && urgentCount > 0
               return (
                 <button
                   key={tab.id}
@@ -777,7 +809,7 @@ export default function HomePage() {
                       ? isUrgentTab
                         ? 'bg-[#C8102E] text-white shadow-sm'
                         : 'bg-[#003A70] text-white shadow-sm'
-                      : isUrgentTab
+                      : hasUrgentItems
                         ? 'text-[#C8102E] bg-red-50 hover:bg-red-100 border border-red-200/70'
                         : 'text-slate-600 bg-slate-50/90 hover:bg-slate-100 hover:text-slate-900 border border-slate-200/60'
                   }`}
@@ -1352,7 +1384,7 @@ export default function HomePage() {
           </aside>
         </div>
 
-        {/* 4. TRIỂN LÃM ẢNH TƯ LIỆU NỀN XANH HẢI CẢNG SANG TRỌNG (TẠO NHỊP ĐIỆU PHÂN TẦNG CUỐI TRANG) */}
+        {/* 4. TRIỂN LÃM ẢNH TƯ LIỆU NỀN XANH HẢI CẢNG SANG TRỌNG */}
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#001836] via-[#002855] to-[#003A70] text-white border border-amber-400/25 shadow-xl p-5 sm:p-7 space-y-4">
           {/* Dải viền nhấn 3 màu bản sắc trên đỉnh khung triển lãm */}
           <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#C8102E] via-[#F59E0B] to-[#38BDF8]" />
