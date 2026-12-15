@@ -26,6 +26,8 @@ import {
   LayoutDashboard,
   Medal,
   Crown,
+  BookOpen,
+  Users,
 } from 'lucide-react'
 
 interface TaskItem {
@@ -37,6 +39,10 @@ interface TaskItem {
   late_penalty: number
   missing_penalty: number
   target_type: 'class' | 'specific_users'
+  category?: 'activity' | 'academic'
+  priority?: 'low' | 'normal' | 'urgent'
+  attachment_url?: string | null
+  department_filter?: string | null
   created_at: string
 }
 
@@ -63,6 +69,9 @@ export default function TasksPage() {
   const [tasks, setTasks] = useState<TaskItem[]>([])
   const [submissionsMap, setSubmissionsMap] = useState<Record<string, SubmissionItem>>({})
   const [leaderboard, setLeaderboard] = useState<ClassRankItem[]>([])
+
+  // Không gian làm việc: 'activity' (Đoàn & Chi đoàn) | 'academic' (Chuyên môn Giáo viên)
+  const [activeWorkspace, setActiveWorkspace] = useState<'activity' | 'academic'>('activity')
   const [gradeFilter, setGradeFilter] = useState<'all' | '10' | '11' | '12'>('all')
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'pending' | 'completed' | 'overdue'
@@ -71,11 +80,12 @@ export default function TasksPage() {
   const [userId, setUserId] = useState<string | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
   const [userName, setUserName] = useState<string | null>(null)
+  const [userDepartment, setUserDepartment] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [nowTimestamp, setNowTimestamp] = useState<number>(0)
   const [schoolYearLabel, setSchoolYearLabel] = useState<string>('')
 
-  // Form nộp minh chứng cho từng task
+  // Form nộp minh chứng / hồ sơ chuyên môn cho từng task
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null)
   const [note, setNote] = useState('')
   const [proofUrl, setProofUrl] = useState('')
@@ -103,18 +113,25 @@ export default function TasksPage() {
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('role, full_name, class_name, username')
+      .select('role, full_name, class_name, department, username')
       .eq('id', user.id)
       .single()
 
-    setUserRole(profile?.role || 'class_account')
+    const currentRole = profile?.role || 'class_account'
+    setUserRole(currentRole)
+    setUserDepartment(profile?.department || null)
     setUserName(
       profile?.full_name ||
         profile?.class_name ||
         profile?.username ||
         user.email?.split('@')[0] ||
-        'Chi đoàn'
+        'Thành viên'
     )
+
+    // Nếu là Giáo viên mới đăng nhập, tự động mở sẵn không gian Chuyên môn (hoặc có thể chuyển sang Đoàn)
+    if (currentRole === 'teacher') {
+      setActiveWorkspace('academic')
+    }
 
     const { data: tasksData } = await supabase
       .from('tasks')
@@ -137,7 +154,7 @@ export default function TasksPage() {
       setSubmissionsMap(map)
     }
 
-    // Tải Bảng xếp hạng thi đua 45 Chi đoàn
+    // Tải Bảng xếp hạng thi đua 45 Chi đoàn (chỉ tính các nhiệm vụ thuộc luồng 'activity')
     try {
       const [{ data: classesData }, { data: allSubsData }] = await Promise.all([
         supabase
@@ -151,11 +168,13 @@ export default function TasksPage() {
 
       if (classesData && classesData.length > 0) {
         const currentMs = Date.now()
+        const activityTasks = loadedTasks.filter((t) => (t.category || 'activity') === 'activity')
+
         const ranked = classesData
           .map((cls: any) => {
             let score = 0
             let onTimeCount = 0
-            loadedTasks.forEach((task) => {
+            activityTasks.forEach((task) => {
               const sub = allSubsData?.find(
                 (s: any) => s.task_id === task.id && s.user_id === cls.id
               )
@@ -223,8 +242,31 @@ export default function TasksPage() {
     setSubmitting(false)
   }
 
-  // Tính tổng điểm thi đua hiện tại của Chi đoàn
-  const summaryStats = tasks.reduce(
+  // Phân quyền vai trò
+  const canAccessAcademic = userRole === 'admin' || userRole === 'teacher'
+  const isYouthManager =
+    userRole === 'admin' ||
+    userRole === 'youth_secretary' ||
+    userRole === 'standing_committee' ||
+    userRole === 'red_flag'
+
+  // Người dùng được phép nộp báo cáo:
+  // - Ở không gian Đoàn ('activity'): Tài khoản Chi đoàn ('class_account') được nộp
+  // - Ở không gian Chuyên môn ('academic'): Giáo viên ('teacher') được nộp
+  const canSubmitInCurrentWorkspace =
+    (activeWorkspace === 'activity' && userRole === 'class_account') ||
+    (activeWorkspace === 'academic' && userRole === 'teacher')
+
+  // Lọc danh sách nhiệm vụ theo Không gian đang chọn
+  const workspaceTasks = tasks.filter(
+    (t) => (t.category || 'activity') === activeWorkspace
+  )
+
+  const activityCount = tasks.filter((t) => (t.category || 'activity') === 'activity').length
+  const academicCount = tasks.filter((t) => t.category === 'academic').length
+
+  // Tính tổng điểm / tiến độ trong không gian đang chọn
+  const summaryStats = workspaceTasks.reduce(
     (acc, task) => {
       const sub = submissionsMap[task.id]
       const isOverdue =
@@ -258,13 +300,7 @@ export default function TasksPage() {
     return `Còn ${days} ngày ${totalHours % 24} giờ`
   }
 
-  const isManager =
-    userRole === 'admin' ||
-    userRole === 'youth_secretary' ||
-    userRole === 'standing_committee' ||
-    userRole === 'red_flag'
-
-  const filteredTasks = tasks.filter((task) => {
+  const filteredTasks = workspaceTasks.filter((task) => {
     const sub = submissionsMap[task.id]
     const isOverdue =
       nowTimestamp > 0 && new Date(task.deadline).getTime() < nowTimestamp
@@ -291,19 +327,15 @@ export default function TasksPage() {
       }}
     >
       <div className="container mx-auto max-w-6xl px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-5">
-        {/* 1. BÌA TRẠM ĐIỀU HÀNH NHIỆM VỤ & THI ĐUA (ẢNH ĐỘI NGHI LỄ ĐOÀN TRƯỜNG SÁNG RÕ) */}
+        {/* 1. BÌA TRẠM ĐIỀU HÀNH NHIỆM VỤ & THI ĐUA */}
         <section className="relative overflow-hidden rounded-3xl bg-[#002855] text-white shadow-xl border border-amber-400/30">
-          {/* Ảnh Đội nghi lễ Đoàn trường THPT Thái Phiên hiện rõ nét */}
           <img
             src="/school/youth-parade.jpg"
-            alt="Đội nghi lễ Đoàn trường THPT Thái Phiên"
+            alt="Trường THPT Thái Phiên"
             className="absolute inset-0 w-full h-full object-cover object-center opacity-70"
           />
 
-          {/* Lớp phủ chuyển sắc Xanh Hải Cảng dịu nhẹ giúp ảnh nổi khối mà chữ vẫn sắc nét */}
           <div className="absolute inset-0 bg-gradient-to-br from-[#001836]/82 via-[#002E63]/68 to-[#004A8F]/62" />
-
-          {/* Dải lụa Đỏ Phượng Vĩ - Vàng Sao chạy dọc cạnh trái */}
           <div className="absolute inset-y-0 left-0 w-1.5 sm:w-2 bg-gradient-to-b from-[#C8102E] via-[#F59E0B] to-[#0054A6]" />
 
           <div className="relative p-5 sm:p-7 pl-6 sm:pl-9 space-y-5">
@@ -312,7 +344,11 @@ export default function TasksPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white border border-red-400/40 shadow-xs">
                     <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-300" />
-                    <span>THI ĐUA ĐOÀN • THPT THÁI PHIÊN 1960</span>
+                    <span>
+                      {activeWorkspace === 'academic'
+                        ? 'CHUYÊN MÔN & HỒ SƠ • THPT THÁI PHIÊN'
+                        : 'THI ĐUA ĐOÀN • THPT THÁI PHIÊN 1960'}
+                    </span>
                   </span>
                   {schoolYearLabel && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#001836]/55 backdrop-blur-xs px-3 py-1 text-[11px] font-semibold text-amber-200 border border-white/25">
@@ -323,45 +359,120 @@ export default function TasksPage() {
                 </div>
 
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow-sm">
-                  Nhiệm vụ Thi đua &{' '}
-                  <span className="text-amber-300">Báo cáo Minh chứng</span>
+                  {activeWorkspace === 'academic' ? (
+                    <>
+                      Công việc Chuyên môn &{' '}
+                      <span className="text-amber-300">Nộp Hồ sơ Giáo án</span>
+                    </>
+                  ) : (
+                    <>
+                      Nhiệm vụ Thi đua &{' '}
+                      <span className="text-amber-300">Báo cáo Minh chứng</span>
+                    </>
+                  )}
                 </h1>
                 <p className="text-xs sm:text-sm text-white/95 max-w-2xl leading-relaxed drop-shadow-xs">
                   {userId
-                    ? `Đơn vị đang truy cập: ${userName} • Theo dõi hạn chót nhiệm vụ Đoàn trường giao, nộp minh chứng trực tuyến và đối soát điểm thi đua tự động.`
-                    : 'Cổng tiếp nhận nhiệm vụ phong trào và chấm điểm thi đua tự động dành cho 45 Chi đoàn trường THPT Thái Phiên.'}
+                    ? `Đơn vị đang truy cập: ${userName}${userDepartment ? ` (${userDepartment})` : ''} • Theo dõi hạn chót, nộp báo cáo trực tuyến và đối soát tiến độ tự động.`
+                    : 'Cổng tiếp nhận nhiệm vụ phong trào, chuyên môn và chấm điểm thi đua tự động trường THPT Thái Phiên.'}
                 </p>
               </div>
 
-              {isManager && (
+              {(isYouthManager || canAccessAcademic) && (
                 <Link href="/admin" className="shrink-0">
                   <Button
                     size="sm"
                     className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs gap-1.5 shadow-md rounded-xl"
                   >
                     <LayoutDashboard className="w-3.5 h-3.5" />
-                    <span>Giao nhiệm vụ & Chấm điểm</span>
+                    <span>Giao nhiệm vụ & Quản lý</span>
                   </Button>
                 </Link>
               )}
             </div>
 
-            {/* 4 Thẻ chỉ số thi đua của Chi đoàn */}
-            {userId && !isManager && (
+            {/* THANH CHUYỂN KHÔNG GIAN GIỮA ĐOÀN THỂ & CHUYÊN MÔN GIÁO VIÊN */}
+            {userId && canAccessAcademic && (
+              <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#001836]/75 backdrop-blur-md border border-white/20">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveWorkspace('activity')
+                    setStatusFilter('all')
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${
+                    activeWorkspace === 'activity'
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-white/85 hover:bg-white/10'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Thi đua Đoàn & Chi đoàn</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                      activeWorkspace === 'activity'
+                        ? 'bg-slate-950/15 text-slate-950'
+                        : 'bg-white/15 text-white'
+                    }`}
+                  >
+                    {activityCount}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveWorkspace('academic')
+                    setStatusFilter('all')
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center gap-2 transition-all ${
+                    activeWorkspace === 'academic'
+                      ? 'bg-amber-400 text-slate-950 shadow-sm'
+                      : 'text-white/85 hover:bg-white/10'
+                  }`}
+                >
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>Chuyên môn Giáo viên</span>
+                  <span
+                    className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                      activeWorkspace === 'academic'
+                        ? 'bg-slate-950/15 text-slate-950'
+                        : 'bg-white/15 text-white'
+                    }`}
+                  >
+                    {academicCount}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {/* 4 Thẻ chỉ số của người nộp bài (Chi đoàn ở luồng Đoàn, hoặc Giáo viên ở luồng Chuyên môn) */}
+            {userId && canSubmitInCurrentWorkspace && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 pt-1">
                 <div className="rounded-2xl bg-[#001836]/75 backdrop-blur-md border border-amber-300/45 p-3.5 shadow-sm">
                   <p className="text-[11px] uppercase tracking-wider text-amber-200 font-bold">
-                    Tổng điểm nhiệm vụ
+                    {activeWorkspace === 'academic' ? 'Đang chờ nộp' : 'Tổng điểm nhiệm vụ'}
                   </p>
                   <p
                     className={`text-2xl sm:text-3xl font-black mt-1 ${
-                      summaryStats.totalScore < 0 ? 'text-red-300' : 'text-white'
+                      activeWorkspace === 'activity' && summaryStats.totalScore < 0
+                        ? 'text-red-300'
+                        : 'text-white'
                     }`}
                   >
-                    {summaryStats.totalScore > 0
-                      ? `+${summaryStats.totalScore}`
-                      : summaryStats.totalScore}{' '}
-                    <span className="text-sm font-bold text-sky-200">điểm</span>
+                    {activeWorkspace === 'academic' ? (
+                      <>
+                        {summaryStats.pending}{' '}
+                        <span className="text-sm font-bold text-sky-200">việc</span>
+                      </>
+                    ) : (
+                      <>
+                        {summaryStats.totalScore > 0
+                          ? `+${summaryStats.totalScore}`
+                          : summaryStats.totalScore}{' '}
+                        <span className="text-sm font-bold text-sky-200">điểm</span>
+                      </>
+                    )}
                   </p>
                 </div>
 
@@ -402,10 +513,10 @@ export default function TasksPage() {
               <ClipboardCheck className="w-6 h-6" />
             </div>
             <p className="text-slate-900 font-extrabold text-base">
-              Vui lòng đăng nhập tài khoản Chi đoàn hoặc Cán bộ Đoàn
+              Vui lòng đăng nhập tài khoản Giáo viên, Chi đoàn hoặc Cán bộ Đoàn
             </p>
             <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
-              Mỗi Chi đoàn sử dụng tài khoản được Đoàn trường cấp để nhận nhiệm vụ, nộp minh chứng và theo dõi điểm thi đua trực tuyến.
+              Sử dụng tài khoản được nhà trường cấp để nhận nhiệm vụ, nộp hồ sơ minh chứng và theo dõi tiến độ trực tuyến.
             </p>
             <div className="pt-2">
               <Link href="/login">
@@ -423,7 +534,7 @@ export default function TasksPage() {
               {/* Thanh lọc trạng thái 1 hàng vuốt ngang */}
               <div className="bg-white/95 backdrop-blur-md p-2 rounded-2xl border border-slate-200/90 shadow-xs flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {[
-                  { id: 'all', label: 'Tất cả nhiệm vụ', count: tasks.length },
+                  { id: 'all', label: 'Tất cả nhiệm vụ', count: workspaceTasks.length },
                   { id: 'pending', label: 'Đang mở nộp bài', count: summaryStats.pending },
                   {
                     id: 'completed',
@@ -500,8 +611,8 @@ export default function TasksPage() {
                       cardBorder = 'border-emerald-200 bg-emerald-50/20'
                       statusBadge = (
                         <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 gap-1 font-bold text-[11px]">
-                          <CheckCircle2 className="w-3 h-3" /> Hoàn thành đúng hạn (+
-                          {sub.awarded_points}đ)
+                          <CheckCircle2 className="w-3 h-3" /> Hoàn thành đúng hạn
+                          {activeWorkspace === 'activity' ? ` (+${sub.awarded_points}đ)` : ''}
                         </Badge>
                       )
                     } else if (sub?.status === 'late') {
@@ -509,8 +620,8 @@ export default function TasksPage() {
                       cardBorder = 'border-amber-300 bg-amber-50/30'
                       statusBadge = (
                         <Badge className="bg-amber-500 text-white hover:bg-amber-500 gap-1 font-bold text-[11px]">
-                          <AlertTriangle className="w-3 h-3" /> Nộp muộn (+
-                          {sub.awarded_points}đ)
+                          <AlertTriangle className="w-3 h-3" /> Nộp muộn
+                          {activeWorkspace === 'activity' ? ` (+${sub.awarded_points}đ)` : ''}
                         </Badge>
                       )
                     } else if (isOverdue) {
@@ -518,8 +629,8 @@ export default function TasksPage() {
                       cardBorder = 'border-red-300 bg-red-50/40'
                       statusBadge = (
                         <Badge className="bg-[#C8102E] text-white hover:bg-[#C8102E] gap-1 font-bold text-[11px]">
-                          <XCircle className="w-3 h-3" /> Quá hạn chưa nộp (-
-                          {task.missing_penalty}đ)
+                          <XCircle className="w-3 h-3" /> Quá hạn chưa nộp
+                          {activeWorkspace === 'activity' ? ` (-${task.missing_penalty}đ)` : ''}
                         </Badge>
                       )
                     }
@@ -535,6 +646,16 @@ export default function TasksPage() {
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
                               {statusBadge}
+                              {task.priority === 'urgent' && (
+                                <Badge className="bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold">
+                                  Khẩn cấp
+                                </Badge>
+                              )}
+                              {task.department_filter && (
+                                <Badge variant="outline" className="text-[11px] font-semibold">
+                                  {task.department_filter}
+                                </Badge>
+                              )}
                               {countdownText && (
                                 <span
                                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
@@ -577,22 +698,39 @@ export default function TasksPage() {
                             {task.description}
                           </p>
 
-                          {/* Thang điểm quy định */}
-                          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs p-3 rounded-xl bg-slate-100/80 border border-slate-200/70">
-                            <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700">
-                              <Award className="w-3.5 h-3.5" /> Đúng hạn: +
-                              {task.max_points}đ
-                            </span>
-                            <span className="text-slate-300">•</span>
-                            <span className="font-semibold text-amber-700">
-                              Nộp muộn: -{task.late_penalty}đ (còn{' '}
-                              {Math.max(0, task.max_points - task.late_penalty)}đ)
-                            </span>
-                            <span className="text-slate-300">•</span>
-                            <span className="font-semibold text-[#C8102E]">
-                              Không nộp: -{task.missing_penalty}đ
-                            </span>
-                          </div>
+                          {/* Biểu mẫu / Tài liệu hướng dẫn đính kèm từ người giao việc */}
+                          {task.attachment_url && (
+                            <div>
+                              <a
+                                href={task.attachment_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0054A6] bg-sky-50 hover:bg-sky-100 border border-sky-200 px-3 py-1.5 rounded-xl transition-colors"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                                <span>Xem biểu mẫu / Tài liệu hướng dẫn đính kèm</span>
+                              </a>
+                            </div>
+                          )}
+
+                          {/* Thang điểm quy định (hiển thị ở luồng Thi đua Đoàn) */}
+                          {activeWorkspace === 'activity' && (
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs p-3 rounded-xl bg-slate-100/80 border border-slate-200/70">
+                              <span className="inline-flex items-center gap-1 font-extrabold text-emerald-700">
+                                <Award className="w-3.5 h-3.5" /> Đúng hạn: +
+                                {task.max_points}đ
+                              </span>
+                              <span className="text-slate-300">•</span>
+                              <span className="font-semibold text-amber-700">
+                                Nộp muộn: -{task.late_penalty}đ (còn{' '}
+                                {Math.max(0, task.max_points - task.late_penalty)}đ)
+                              </span>
+                              <span className="text-slate-300">•</span>
+                              <span className="font-semibold text-[#C8102E]">
+                                Không nộp: -{task.missing_penalty}đ
+                              </span>
+                            </div>
+                          )}
 
                           {/* Phiếu xác nhận báo cáo đã nộp */}
                           {sub && (
@@ -623,7 +761,7 @@ export default function TasksPage() {
                             </div>
                           )}
 
-                          {/* Biểu mẫu nộp minh chứng */}
+                          {/* Biểu mẫu nộp minh chứng / hồ sơ chuyên môn */}
                           {activeTaskId === task.id && (
                             <form
                               onSubmit={(e) => handleSubmitTask(e, task.id)}
@@ -631,12 +769,18 @@ export default function TasksPage() {
                             >
                               <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-[#003A70]">
-                                  Nội dung báo cáo kết quả thực hiện của Chi đoàn *
+                                  {activeWorkspace === 'academic'
+                                    ? 'Ghi chú nội dung hồ sơ / giáo án đã hoàn thành *'
+                                    : 'Nội dung báo cáo kết quả thực hiện của Chi đoàn *'}
                                 </Label>
                                 <Textarea
                                   rows={3}
                                   className="bg-white"
-                                  placeholder="VD: Chi đoàn 11A1 đã hoàn thành nộp danh sách đoàn viên ưu tú và ảnh hoạt động..."
+                                  placeholder={
+                                    activeWorkspace === 'academic'
+                                      ? 'VD: Đã hoàn thiện kế hoạch bài dạy và ma trận đề kiểm tra giữa kỳ...'
+                                      : 'VD: Chi đoàn 11A1 đã hoàn thành nộp danh sách đoàn viên ưu tú và ảnh hoạt động...'
+                                  }
                                   value={note}
                                   onChange={(e) => setNote(e.target.value)}
                                   required
@@ -645,7 +789,7 @@ export default function TasksPage() {
 
                               <div className="space-y-1.5">
                                 <Label className="text-xs font-bold text-[#003A70]">
-                                  Link minh chứng (Google Drive / Ảnh / Biểu mẫu - tùy chọn)
+                                  Link đính kèm (Google Drive / Tài liệu / Ảnh - tùy chọn)
                                 </Label>
                                 <Input
                                   type="url"
@@ -672,21 +816,21 @@ export default function TasksPage() {
                                   className="bg-[#003A70] hover:bg-[#002855] text-white font-bold gap-1.5 rounded-xl"
                                 >
                                   <Send className="w-3.5 h-3.5" />
-                                  {submitting ? 'Đang gửi...' : 'Gửi báo cáo minh chứng'}
+                                  {submitting ? 'Đang gửi...' : 'Gửi báo cáo xác nhận'}
                                 </Button>
                               </div>
                             </form>
                           )}
                         </div>
 
-                        {!isManager && activeTaskId !== task.id && (
+                        {canSubmitInCurrentWorkspace && activeTaskId !== task.id && (
                           <div className="px-4 sm:px-6 py-3 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2">
                             <span className="text-[11px] text-slate-500">
                               {sub
                                 ? 'Có thể cập nhật lại nội dung trước khi khóa sổ'
                                 : isOverdue
-                                  ? 'Đã quá hạn chuẩn — vẫn có thể nộp bù để giảm điểm trừ'
-                                  : 'Nộp đúng hạn để nhận trọn điểm thi đua'}
+                                  ? 'Đã quá hạn chuẩn — vẫn có thể nộp bù'
+                                  : 'Nộp đúng hạn để ghi nhận hoàn thành'}
                             </span>
                             <Button
                               size="sm"
@@ -700,8 +844,10 @@ export default function TasksPage() {
                               {sub
                                 ? 'Cập nhật báo cáo'
                                 : isOverdue
-                                  ? 'Nộp bù (Tính nộp muộn)'
-                                  : 'Nộp báo cáo minh chứng'}
+                                  ? 'Nộp bù báo cáo'
+                                  : activeWorkspace === 'academic'
+                                    ? 'Nộp hồ sơ / Xác nhận'
+                                    : 'Nộp báo cáo minh chứng'}
                             </Button>
                           </div>
                         )}
@@ -712,117 +858,149 @@ export default function TasksPage() {
               )}
             </div>
 
-            {/* CỘT PHẢI (4 CỘT): BẢNG XẾP HẠNG THI ĐUA 45 CHI ĐOÀN THEO KHỐI */}
+            {/* CỘT PHẢI (4 CỘT): XẾP HẠNG CHI ĐOÀN (LUỒNG ĐOÀN) HOẶC THỐNG KÊ CHUYÊN MÔN (LUỒNG GV) */}
             <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-16">
-              <div className="rounded-2xl bg-white border border-amber-200/80 shadow-sm overflow-hidden">
-                <div className="bg-gradient-to-r from-[#002855] to-[#004488] px-4 py-3.5 text-white space-y-2.5">
-                  <div className="flex items-center justify-between">
+              {activeWorkspace === 'activity' ? (
+                <div className="rounded-2xl bg-white border border-amber-200/80 shadow-sm overflow-hidden">
+                  <div className="bg-gradient-to-r from-[#002855] to-[#004488] px-4 py-3.5 text-white space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-7 h-7 rounded-lg bg-amber-400/20 border border-amber-300/40 flex items-center justify-center">
+                          <Trophy className="w-4 h-4 text-amber-300" />
+                        </div>
+                        <div>
+                          <h3 className="text-sm font-extrabold tracking-tight">
+                            Xếp hạng Thi đua Chi đoàn
+                          </h3>
+                          <p className="text-[10px] text-sky-200">
+                            Đối soát điểm nhiệm vụ toàn trường
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1 bg-white/10 p-1 rounded-xl">
+                      {[
+                        { id: 'all', label: 'Toàn trường' },
+                        { id: '12', label: 'Khối 12' },
+                        { id: '11', label: 'Khối 11' },
+                        { id: '10', label: 'Khối 10' },
+                      ].map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => setGradeFilter(g.id as any)}
+                          className={`py-1 rounded-lg text-[10px] font-bold transition-colors ${
+                            gradeFilter === g.id
+                              ? 'bg-amber-400 text-slate-950 shadow-2xs'
+                              : 'text-sky-100 hover:bg-white/10'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 max-h-[460px] overflow-y-auto space-y-2">
+                    {filteredLeaderboard.length === 0 ? (
+                      <p className="text-xs text-slate-500 text-center py-6">
+                        Chưa có dữ liệu xếp hạng cho khối lớp này.
+                      </p>
+                    ) : (
+                      filteredLeaderboard.map((cls, idx) => {
+                        const isCurrentUser = cls.id === userId
+                        return (
+                          <div
+                            key={cls.id}
+                            className={`flex items-center justify-between px-3 py-2.5 rounded-xl border transition-colors ${
+                              isCurrentUser
+                                ? 'bg-sky-50 border-[#0054A6] shadow-2xs'
+                                : idx === 0
+                                  ? 'bg-amber-50/70 border-amber-300/80'
+                                  : 'bg-slate-50/80 border-slate-200/70'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-6 h-6 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
+                                  idx === 0
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : idx === 1
+                                      ? 'bg-slate-300 text-slate-900'
+                                      : idx === 2
+                                        ? 'bg-amber-700 text-white'
+                                        : 'bg-white border border-slate-200 text-slate-700'
+                                }`}
+                              >
+                                {idx === 0 ? (
+                                  <Crown className="w-3.5 h-3.5" />
+                                ) : idx === 1 || idx === 2 ? (
+                                  <Medal className="w-3.5 h-3.5" />
+                                ) : (
+                                  idx + 1
+                                )}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-extrabold uppercase text-slate-900 truncate">
+                                  Chi đoàn {cls.username}
+                                  {isCurrentUser && (
+                                    <span className="ml-1.5 text-[10px] font-bold text-[#0054A6] normal-case">
+                                      (Lớp bạn)
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[10px] text-slate-500">
+                                  Đúng hạn: {cls.onTimeCount}/{activityCount} nhiệm vụ
+                                </p>
+                              </div>
+                            </div>
+
+                            <span
+                              className={`text-xs font-black shrink-0 ${
+                                cls.score < 0 ? 'text-[#C8102E]' : 'text-emerald-700'
+                              }`}
+                            >
+                              {cls.score > 0 ? `+${cls.score}` : cls.score} đ
+                            </span>
+                          </div>
+                        )
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-white border border-slate-200/90 shadow-sm overflow-hidden">
+                  <div className="bg-gradient-to-r from-[#002855] to-[#004488] px-4 py-3.5 text-white">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-amber-400/20 border border-amber-300/40 flex items-center justify-center">
-                        <Trophy className="w-4 h-4 text-amber-300" />
+                        <BookOpen className="w-4 h-4 text-amber-300" />
                       </div>
                       <div>
                         <h3 className="text-sm font-extrabold tracking-tight">
-                          Xếp hạng Thi đua Chi đoàn
+                          Không gian Chuyên môn GV
                         </h3>
                         <p className="text-[10px] text-sky-200">
-                          Đối soát điểm nhiệm vụ toàn trường
+                          Lưu hành nội bộ Hội đồng Sư phạm
                         </p>
                       </div>
                     </div>
                   </div>
-
-                  {/* Bộ lọc theo Khối 10 / 11 / 12 */}
-                  <div className="grid grid-cols-4 gap-1 bg-white/10 p-1 rounded-xl">
-                    {[
-                      { id: 'all', label: 'Toàn trường' },
-                      { id: '12', label: 'Khối 12' },
-                      { id: '11', label: 'Khối 11' },
-                      { id: '10', label: 'Khối 10' },
-                    ].map((g) => (
-                      <button
-                        key={g.id}
-                        type="button"
-                        onClick={() => setGradeFilter(g.id as any)}
-                        className={`py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                          gradeFilter === g.id
-                            ? 'bg-amber-400 text-slate-950 shadow-2xs'
-                            : 'text-sky-100 hover:bg-white/10'
-                        }`}
-                      >
-                        {g.label}
-                      </button>
-                    ))}
+                  <div className="p-4 space-y-3 text-xs text-slate-600 leading-relaxed">
+                    <p>
+                      Khu vực này chỉ hiển thị đối với <strong>Ban Giám hiệu</strong> và{' '}
+                      <strong>Giáo viên</strong> nhà trường.
+                    </p>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                      <p className="font-bold text-slate-800">Lưu ý nộp hồ sơ:</p>
+                      <ul className="list-disc pl-4 space-y-1 text-[11px]">
+                        <li>Đính kèm link Google Drive đã mở quyền xem cho Tổ trưởng/BGH.</li>
+                        <li>Hệ thống tự động ghi nhận dấu thời gian nộp bài chính xác.</li>
+                      </ul>
+                    </div>
                   </div>
                 </div>
-
-                <div className="p-3.5 max-h-[460px] overflow-y-auto space-y-2">
-                  {filteredLeaderboard.length === 0 ? (
-                    <p className="text-xs text-slate-500 text-center py-6">
-                      Chưa có dữ liệu xếp hạng cho khối lớp này.
-                    </p>
-                  ) : (
-                    filteredLeaderboard.map((cls, idx) => {
-                      const isCurrentUser = cls.id === userId
-                      return (
-                        <div
-                          key={cls.id}
-                          className={`flex items-center justify-between px-3 py-2.5 rounded-xl border transition-colors ${
-                            isCurrentUser
-                              ? 'bg-sky-50 border-[#0054A6] shadow-2xs'
-                              : idx === 0
-                                ? 'bg-amber-50/70 border-amber-300/80'
-                                : 'bg-slate-50/80 border-slate-200/70'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`w-6 h-6 rounded-full text-[11px] font-black flex items-center justify-center shrink-0 ${
-                                idx === 0
-                                  ? 'bg-amber-400 text-slate-950'
-                                  : idx === 1
-                                    ? 'bg-slate-300 text-slate-900'
-                                    : idx === 2
-                                      ? 'bg-amber-700 text-white'
-                                      : 'bg-white border border-slate-200 text-slate-700'
-                              }`}
-                            >
-                              {idx === 0 ? (
-                                <Crown className="w-3.5 h-3.5" />
-                              ) : idx === 1 || idx === 2 ? (
-                                <Medal className="w-3.5 h-3.5" />
-                              ) : (
-                                idx + 1
-                              )}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-xs font-extrabold uppercase text-slate-900 truncate">
-                                Chi đoàn {cls.username}
-                                {isCurrentUser && (
-                                  <span className="ml-1.5 text-[10px] font-bold text-[#0054A6] normal-case">
-                                    (Lớp bạn)
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-[10px] text-slate-500">
-                                Đúng hạn: {cls.onTimeCount}/{tasks.length} nhiệm vụ
-                              </p>
-                            </div>
-                          </div>
-
-                          <span
-                            className={`text-xs font-black shrink-0 ${
-                              cls.score < 0 ? 'text-[#C8102E]' : 'text-emerald-700'
-                            }`}
-                          >
-                            {cls.score > 0 ? `+${cls.score}` : cls.score} đ
-                          </span>
-                        </div>
-                      )
-                    })
-                  )}
-                </div>
-              </div>
+              )}
             </aside>
           </div>
         )}

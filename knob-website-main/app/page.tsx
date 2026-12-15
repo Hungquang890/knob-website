@@ -36,6 +36,9 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  BookOpen,
+  GraduationCap,
+  Hourglass,
 } from 'lucide-react'
 
 interface Post {
@@ -56,6 +59,22 @@ interface ClassRankItem {
   id: string
   username: string
   score: number
+}
+
+interface PendingTaskSummary {
+  id: string
+  title: string
+  deadline: string
+  category?: 'activity' | 'academic'
+}
+
+interface RecentDocSummary {
+  id: string
+  title: string
+  category: string
+  file_url: string
+  visibility?: 'all' | 'teachers_only'
+  created_at: string
 }
 
 interface CampusPhoto {
@@ -181,6 +200,8 @@ export default function HomePage() {
   const [supabase] = useState(() => createClient())
   const [posts, setPosts] = useState<Post[]>([])
   const [topClasses, setTopClasses] = useState<ClassRankItem[]>([])
+  const [pendingTasks, setPendingTasks] = useState<PendingTaskSummary[]>([])
+  const [recentDocs, setRecentDocs] = useState<RecentDocSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<string>('all')
   const [expandedPostIds, setExpandedPostIds] = useState<Record<string, boolean>>({})
@@ -305,19 +326,22 @@ export default function HomePage() {
       data: { user },
     } = await supabase.auth.getUser()
 
+    let currentRole = 'class_account'
+
     if (user) {
       setUserId(user.id)
       const { data: profile } = await supabase
         .from('profiles')
-        .select('role, full_name')
+        .select('role, full_name, department')
         .eq('id', user.id)
         .single()
 
-      setUserRole(profile?.role || 'class_account')
+      currentRole = profile?.role || 'class_account'
+      setUserRole(currentRole)
       setUserName(
         profile?.full_name ||
           user.email?.split('@')[0] ||
-          'Đoàn viên'
+          'Thành viên'
       )
 
       const { data: acks } = await supabase
@@ -340,7 +364,26 @@ export default function HomePage() {
       setPosts(postsData as Post[])
     }
 
-    // Lấy dữ liệu Bảng vàng Top 5 Chi đoàn (nếu có quyền đọc)
+    // Tải 3 Tài liệu mới nhất (tự động lọc theo quyền Giáo viên / Học sinh)
+    try {
+      const { data: docsData } = await supabase
+        .from('documents')
+        .select('id, title, category, file_url, visibility, created_at')
+        .order('created_at', { ascending: false })
+        .limit(6)
+
+      if (docsData) {
+        const isTeacherOrAdmin = currentRole === 'admin' || currentRole === 'teacher'
+        const allowedDocs = (docsData as RecentDocSummary[])
+          .filter((d) => d.visibility !== 'teachers_only' || isTeacherOrAdmin)
+          .slice(0, 3)
+        setRecentDocs(allowedDocs)
+      }
+    } catch {
+      // Bỏ qua nếu RLS giới hạn
+    }
+
+    // Lấy dữ liệu Bảng vàng Top 5 Chi đoàn & Nhiệm vụ sắp đến hạn của người dùng
     try {
       const [{ data: classesData }, { data: tasksData }, { data: subsData }] =
         await Promise.all([
@@ -348,16 +391,44 @@ export default function HomePage() {
             .from('profiles')
             .select('id, username')
             .eq('role', 'class_account'),
-          supabase.from('tasks').select('id, deadline, missing_penalty'),
+          supabase
+            .from('tasks')
+            .select('id, title, deadline, missing_penalty, category')
+            .order('deadline', { ascending: true }),
           supabase.from('task_submissions').select('task_id, user_id, awarded_points'),
         ])
 
+      const currentMs = Date.now()
+
+      if (user && tasksData) {
+        // Lọc các công việc chưa nộp và chưa quá hạn phù hợp với vai trò người đăng nhập
+        const targetCategory = currentRole === 'teacher' ? 'academic' : 'activity'
+        const mySubmittedIds = new Set(
+          (subsData || [])
+            .filter((s: any) => s.user_id === user.id)
+            .map((s: any) => s.task_id)
+        )
+
+        const upcoming = (tasksData as PendingTaskSummary[])
+          .filter(
+            (t) =>
+              (t.category || 'activity') === targetCategory &&
+              !mySubmittedIds.has(t.id) &&
+              new Date(t.deadline).getTime() >= currentMs
+          )
+          .slice(0, 3)
+
+        setPendingTasks(upcoming)
+      }
+
       if (classesData && classesData.length > 0 && tasksData) {
-        const currentMs = Date.now()
+        const activityTasks = tasksData.filter(
+          (t: any) => (t.category || 'activity') === 'activity'
+        )
         const ranked = classesData
           .map((cls: any) => {
             let score = 0
-            tasksData.forEach((task: any) => {
+            activityTasks.forEach((task: any) => {
               const sub = subsData?.find(
                 (s: any) => s.task_id === task.id && s.user_id === cls.id
               )
@@ -414,7 +485,7 @@ export default function HomePage() {
   const handleEnableDevicePush = async () => {
     if (!userId) {
       alert(
-        'Vui lòng đăng nhập tài khoản Chi đoàn hoặc cá nhân trước khi bật thông báo thiết bị!'
+        'Vui lòng đăng nhập tài khoản trước khi bật thông báo thiết bị!'
       )
       return
     }
@@ -510,6 +581,8 @@ export default function HomePage() {
     switch (role) {
       case 'admin':
         return 'Quản trị viên'
+      case 'teacher':
+        return 'Giáo viên'
       case 'youth_secretary':
         return 'Bí thư Đoàn'
       case 'standing_committee':
@@ -519,7 +592,7 @@ export default function HomePage() {
       case 'class_account':
         return 'Chi đoàn'
       default:
-        return 'Đoàn viên'
+        return 'Thành viên'
     }
   }
 
@@ -545,9 +618,12 @@ export default function HomePage() {
 
   const isManager =
     userRole === 'admin' ||
+    userRole === 'teacher' ||
     userRole === 'youth_secretary' ||
     userRole === 'standing_committee' ||
     userRole === 'red_flag'
+
+  const isTeacher = userRole === 'teacher' || userRole === 'admin'
 
   const toggleExpand = (id: string) => {
     setExpandedPostIds((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -558,20 +634,15 @@ export default function HomePage() {
       <div className="container mx-auto max-w-6xl px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-5">
         {/* 1. BÌA ẤN PHẨM ĐẶC TRƯNG THPT THÁI PHIÊN */}
         <section className="relative overflow-hidden rounded-3xl bg-[#002855] text-white shadow-xl border border-amber-400/30">
-          {/* Ảnh toàn cảnh sân trường & cờ Tổ quốc */}
           <img
             src="/school/hero-campus.jpg"
             alt="Toàn cảnh sân trường THPT Thái Phiên"
             className="absolute inset-0 w-full h-full object-cover object-center opacity-75"
           />
 
-          {/* Lớp phủ chuyển sắc: đậm ở bên trái để nổi bật chữ, dịu dần về bên phải */}
           <div className="absolute inset-0 bg-gradient-to-r from-[#001229]/92 via-[#00234A]/75 to-[#002855]/35" />
-
-          {/* Dải lụa Đỏ Phượng Vĩ - Vàng Sao chạy dọc cạnh trái */}
           <div className="absolute inset-y-0 left-0 w-1.5 sm:w-2 bg-gradient-to-b from-[#E63946] via-[#F59E0B] to-[#0054A6]" />
 
-          {/* Huy hiệu tròn truyền thống 1960 chìm nghệ thuật bên góc phải */}
           <div className="pointer-events-none absolute -right-10 -bottom-12 w-56 h-56 sm:w-72 sm:h-72 rounded-full border-[10px] border-amber-300/15 flex items-center justify-center">
             <div className="w-40 h-40 sm:w-52 sm:h-52 rounded-full border-2 border-dashed border-white/20 flex flex-col items-center justify-center text-center rotate-[-12deg]">
               <span className="text-[10px] tracking-[0.25em] uppercase text-amber-200/45 font-bold">
@@ -588,10 +659,9 @@ export default function HomePage() {
 
           <div className="relative p-5 sm:p-6 md:p-7 pl-6 sm:pl-9">
             <div className="flex flex-col lg:flex-row lg:items-stretch justify-between gap-5">
-              {/* Cột trái: Nhãn ngữ cảnh, Tiêu đề, Hành động chính & Trạng thái */}
+              {/* Cột trái */}
               <div className="flex flex-col justify-between space-y-4 max-w-2xl">
                 <div className="space-y-3">
-                  {/* Hàng 1: Nhãn nhận diện */}
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white shadow-sm border border-red-400/40">
                       <Flame className="w-3.5 h-3.5 text-amber-300 fill-amber-300 shrink-0" />
@@ -605,19 +675,17 @@ export default function HomePage() {
                     )}
                   </div>
 
-                  {/* Hàng 2: Tiêu đề & Đoạn dẫn */}
                   <div>
                     <h1 className="text-2xl sm:text-3xl md:text-[33px] font-black tracking-tight leading-[1.18] text-white drop-shadow-sm">
-                      Ấn phẩm Văn học Điện tử &{' '}
-                      <span className="text-amber-300">Điều hành Công tác Đoàn</span>
+                      Cổng Thông tin Nội bộ &{' '}
+                      <span className="text-amber-300">Điều hành Học đường</span>
                     </h1>
                     <p className="mt-2 text-xs sm:text-sm text-white/95 leading-relaxed max-w-xl drop-shadow-xs">
-                      “Tiên phong – Gương mẫu – Đoàn kết – Sáng tạo” — Kênh ban hành văn bản chỉ đạo, công điện hỏa tốc và bảng vàng thi đua 45 Chi đoàn trường THPT Thái Phiên.
+                      “Tiên phong – Gương mẫu – Đoàn kết – Sáng tạo” — Không gian số kết nối Hội đồng Sư phạm, Ban Chấp hành Đoàn trường và 45 Chi đoàn trường THPT Thái Phiên.
                     </p>
                   </div>
                 </div>
 
-                {/* Hàng 3 & 4: Cụm nút hành động gọn & Dải trạng thái kết nối */}
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {isManager && (
@@ -627,7 +695,7 @@ export default function HomePage() {
                           className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs gap-1.5 shadow-md rounded-xl"
                         >
                           <LayoutDashboard className="w-3.5 h-3.5" />
-                          <span>Trạm Quản trị Đoàn</span>
+                          <span>Trạm Quản trị & Điều hành</span>
                         </Button>
                       </Link>
                     )}
@@ -682,11 +750,10 @@ export default function HomePage() {
                     </button>
                   </div>
 
-                  {/* Dòng trạng thái kết nối */}
                   <div className="inline-flex items-center gap-2 text-[11px] text-sky-100/90 bg-[#00152E]/60 border border-white/15 rounded-lg px-2.5 py-1">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                     <span>
-                      Kết nối trực tuyến 45 Chi đoàn • Tự động phát chuông khi có công điện khẩn
+                      Kết nối Giáo viên & 45 Chi đoàn • Tự động phát chuông khi có công điện khẩn
                     </span>
                   </div>
                 </div>
@@ -697,7 +764,7 @@ export default function HomePage() {
                 <div className="rounded-2xl bg-[#00152E]/88 backdrop-blur-md border border-white/25 px-3 py-2 flex items-center justify-between shadow-md">
                   <div>
                     <p className="text-[10px] uppercase tracking-wider text-sky-200 font-semibold">
-                      Văn bản
+                      Bản tin
                     </p>
                     <p className="text-lg sm:text-xl font-black text-white leading-tight mt-0.5">
                       {activePosts.length}
@@ -753,7 +820,7 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* DẢI TIN MỚI NHẤT TÁCH RIÊNG NGAY DƯỚI HERO */}
+        {/* DẢI TIN MỚI NHẤT */}
         {tickerPost && (
           <div className="rounded-2xl bg-[#001836] text-white border border-amber-400/25 px-4 py-2.5 flex items-center gap-2.5 text-xs shadow-sm">
             <span className="inline-flex items-center gap-1 font-bold uppercase text-[10px] tracking-wider px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
@@ -764,13 +831,13 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* 2. THANH CHUYÊN MỤC 1 HÀNG VUỐT NGANG MƯỢT MÀ */}
+        {/* 2. THANH CHUYÊN MỤC 1 HÀNG VUỐT NGANG */}
         <div className="sticky top-2 z-20 bg-white/95 backdrop-blur-md p-2 rounded-2xl border border-slate-200/90 shadow-sm">
           <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {[
               { id: 'all', label: 'Tất cả bản tin', count: activePosts.length },
               { id: 'urgent', label: '(!) Hỏa tốc', count: urgentCount },
-              { id: 'announcement', label: 'Thông báo Đoàn' },
+              { id: 'announcement', label: 'Thông báo chung' },
               { id: 'event', label: 'Kế hoạch & Sự kiện' },
               { id: 'news', label: 'Tin tức Thái Phiên' },
               { id: 'archived', label: 'Lưu trữ (3-6T)' },
@@ -812,9 +879,9 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* 3. BỐ CỤC CHÍNH 2 CỘT: DÒNG CHẢY VĂN BẢN (TRÁI) + BẢNG VÀNG THI ĐUA & TIỆN ÍCH (PHẢI) */}
+        {/* 3. BỐ CỤC CHÍNH 2 CỘT */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* CỘT TRÁI (8 CỘT): BẢNG TIN PHÂN CẤP THEO LOẠI VĂN BẢN */}
+          {/* CỘT TRÁI (8 CỘT): DÒNG CHẢY VĂN BẢN */}
           <div className="lg:col-span-8 space-y-4">
             {loading ? (
               <div className="space-y-4">
@@ -838,7 +905,7 @@ export default function HomePage() {
                 <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
                   {userId
                     ? 'Hiện chưa có nội dung phù hợp với bộ lọc đang chọn. Chuyển sang "Tất cả bản tin" để xem toàn bộ.'
-                    : 'Đăng nhập tài khoản Chi đoàn hoặc Cán bộ Đoàn để xem đầy đủ các thông báo nội bộ.'}
+                    : 'Đăng nhập tài khoản Giáo viên, Chi đoàn hoặc Cán bộ Đoàn để xem đầy đủ các thông báo nội bộ.'}
                 </p>
               </div>
             ) : (
@@ -860,7 +927,7 @@ export default function HomePage() {
                       <div className="bg-[#C8102E] text-white px-4 sm:px-5 py-2 flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 font-extrabold text-xs tracking-wider uppercase">
                           <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
-                          <span>CÔNG ĐIỆN HỎA TỐC • ĐOÀN TRƯỜNG THPT THÁI PHIÊN</span>
+                          <span>CÔNG ĐIỆN HỎA TỐC • THPT THÁI PHIÊN</span>
                         </div>
                         <span className="text-[11px] font-semibold text-red-100 whitespace-nowrap">
                           {formatRelativeTime(post.created_at)}
@@ -954,7 +1021,7 @@ export default function HomePage() {
                                 href="/login"
                                 className="text-xs font-bold text-[#C8102E] hover:underline"
                               >
-                                Đăng nhập Chi đoàn để xác nhận →
+                                Đăng nhập để xác nhận →
                               </Link>
                             )}
                           </div>
@@ -964,14 +1031,13 @@ export default function HomePage() {
                   )
                 }
 
-                // KIỂU 2: KẾ HOẠCH & SỰ KIỆN PHONG TRÀO (LỊCH SỰ KIỆN NỔI BẬT)
+                // KIỂU 2: KẾ HOẠCH & SỰ KIỆN PHONG TRÀO
                 if (isEvent) {
                   return (
                     <article
                       key={post.id}
                       className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-sm hover:shadow-md transition-shadow p-4 sm:p-6 flex gap-4"
                     >
-                      {/* Khối lịch ngày bên trái */}
                       <div className="w-14 sm:w-16 shrink-0 rounded-2xl overflow-hidden border border-sky-200 bg-sky-50/80 text-center self-start shadow-2xs">
                         <div className="bg-[#003A70] text-white text-[10px] font-extrabold uppercase tracking-wider py-1">
                           {dateBadge.month}
@@ -1034,7 +1100,7 @@ export default function HomePage() {
                         {post.require_ack && (
                           <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
                             <span className="text-[11px] text-slate-500">
-                              Xác nhận triển khai tại Chi đoàn:
+                              Xác nhận triển khai tại đơn vị:
                             </span>
                             {userId ? (
                               isAcked ? (
@@ -1066,7 +1132,7 @@ export default function HomePage() {
                   )
                 }
 
-                // KIỂU 3: THÔNG BÁO ĐOÀN & TIN TỨC THÁI PHIÊN (THẺ BÁO CHÍ CHUẨN MỰC)
+                // KIỂU 3: THÔNG BÁO & TIN TỨC THÁI PHIÊN
                 return (
                   <article
                     key={post.id}
@@ -1077,7 +1143,7 @@ export default function HomePage() {
                         {post.category === 'announcement' ? (
                           <Badge className="bg-sky-50 text-[#003A70] border border-sky-200 hover:bg-sky-50 text-[11px] font-bold">
                             <Megaphone className="w-3 h-3 mr-1 text-[#0054A6]" />
-                            Thông báo Đoàn trường
+                            Thông báo Nhà trường & Đoàn
                           </Badge>
                         ) : (
                           <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-bold">
@@ -1180,9 +1246,46 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* CỘT PHẢI (4 CỘT): BẢNG VÀNG THI ĐUA, LỐI TẮT & DẤU ẤN THÁI PHIÊN */}
+          {/* CỘT PHẢI (4 CỘT): BẢNG ĐIỀU KHIỂN CÁ NHÂN HÓA, TÀI LIỆU MỚI & BẢNG VÀNG THI ĐUA */}
           <aside className="lg:col-span-4 space-y-4">
-            {/* Widget 1: Lối tắt điều hành nhanh */}
+            {/* Widget 0 (MỚI): Nhiệm vụ sắp đến hạn của cá nhân / Chi đoàn (Chỉ hiện khi đã đăng nhập & có việc) */}
+            {userId && pendingTasks.length > 0 && (
+              <div className="rounded-2xl bg-gradient-to-br from-amber-50 via-white to-sky-50/60 border border-amber-300/80 shadow-sm p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <Hourglass className="w-4 h-4 text-[#C8102E]" />
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                      {isTeacher ? 'Hồ sơ Chuyên môn cần nộp' : 'Nhiệm vụ sắp hết hạn'}
+                    </h3>
+                  </div>
+                  <Link
+                    href="/tasks"
+                    className="text-[11px] font-bold text-[#0054A6] hover:underline"
+                  >
+                    Nộp ngay →
+                  </Link>
+                </div>
+
+                <div className="space-y-2">
+                  {pendingTasks.map((t) => (
+                    <Link
+                      key={t.id}
+                      href="/tasks"
+                      className="block p-2.5 rounded-xl bg-white border border-slate-200/90 hover:border-amber-400 transition-colors shadow-2xs"
+                    >
+                      <p className="text-xs font-extrabold text-slate-900 line-clamp-1">
+                        {t.title}
+                      </p>
+                      <p className="text-[11px] text-[#C8102E] font-semibold mt-0.5">
+                        Hạn: {new Date(t.deadline).toLocaleDateString('vi-VN')}
+                      </p>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Widget 1: Lối tắt điều hành nhanh (Phân luồng theo Giáo viên / Học sinh) */}
             <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#003A70]">
@@ -1198,14 +1301,22 @@ export default function HomePage() {
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-lg bg-[#003A70] text-white flex items-center justify-center shrink-0">
-                      <ClipboardCheck className="w-4 h-4" />
+                      {isTeacher ? (
+                        <BookOpen className="w-4 h-4" />
+                      ) : (
+                        <ClipboardCheck className="w-4 h-4" />
+                      )}
                     </div>
                     <div>
                       <p className="text-xs font-extrabold text-slate-900">
-                        Nhiệm vụ & Nộp minh chứng
+                        {isTeacher
+                          ? 'Chuyên môn GV & Thi đua Đoàn'
+                          : 'Nhiệm vụ & Nộp minh chứng'}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Theo dõi hạn chót & điểm thi đua
+                        {isTeacher
+                          ? 'Nộp giáo án, hồ sơ & theo dõi hoạt động'
+                          : 'Theo dõi hạn chót & điểm thi đua'}
                       </p>
                     </div>
                   </div>
@@ -1218,14 +1329,22 @@ export default function HomePage() {
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
-                      <FileText className="w-4 h-4" />
+                      {isTeacher ? (
+                        <FileText className="w-4 h-4" />
+                      ) : (
+                        <GraduationCap className="w-4 h-4" />
+                      )}
                     </div>
                     <div>
                       <p className="text-xs font-extrabold text-slate-900">
-                        Kho Văn bản & Biểu mẫu
+                        {isTeacher
+                          ? 'Thư viện Số & Kho Học liệu'
+                          : 'Góc Học tập & Văn bản Đoàn'}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Tải kế hoạch, mẫu báo cáo Đoàn
+                        {isTeacher
+                          ? 'Hồ sơ nội bộ, đề cương & biểu mẫu'
+                          : 'Đề cương ôn thi & mẫu báo cáo'}
                       </p>
                     </div>
                   </div>
@@ -1243,10 +1362,10 @@ export default function HomePage() {
                       </div>
                       <div>
                         <p className="text-xs font-extrabold text-slate-900">
-                          Đăng nhập 45 Chi đoàn
+                          Đăng nhập Giáo viên & Chi đoàn
                         </p>
                         <p className="text-[11px] text-slate-500">
-                          Xác nhận công điện & nộp bài lớp
+                          Truy cập không gian làm việc nội bộ
                         </p>
                       </div>
                     </div>
@@ -1255,6 +1374,49 @@ export default function HomePage() {
                 )}
               </div>
             </div>
+
+            {/* Widget 1.5 (MỚI): Tài liệu & Học liệu mới ban hành */}
+            {recentDocs.length > 0 && (
+              <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-sm p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#003A70]">
+                    Tài liệu & Học liệu mới
+                  </h3>
+                  <Link
+                    href="/documents"
+                    className="text-[11px] font-bold text-[#0054A6] hover:underline"
+                  >
+                    Thư viện →
+                  </Link>
+                </div>
+
+                <div className="space-y-2">
+                  {recentDocs.map((doc) => (
+                    <a
+                      key={doc.id}
+                      href={doc.file_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex items-start gap-2.5 p-2.5 rounded-xl bg-slate-50/90 hover:bg-sky-50/70 border border-slate-200/70 transition-colors"
+                    >
+                      <FileText className="w-4 h-4 text-[#003A70] shrink-0 mt-0.5" />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-900 line-clamp-1">
+                          {doc.title}
+                        </p>
+                        <p className="text-[10px] text-slate-500 mt-0.5">
+                          {doc.visibility === 'teachers_only'
+                            ? '🔒 Nội bộ Giáo viên'
+                            : doc.category === 'study'
+                              ? '📚 Góc Học tập'
+                              : `🚩 ${doc.category}`}
+                        </p>
+                      </div>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Widget 2: Bảng vàng Top 5 Chi đoàn dẫn đầu thi đua */}
             <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-sm overflow-hidden">
@@ -1312,7 +1474,7 @@ export default function HomePage() {
                 ) : (
                   <div className="text-center py-4 space-y-2">
                     <p className="text-xs text-slate-500">
-                      Đăng nhập tài khoản Chi đoàn để xem xếp hạng thi đua trực tiếp của 45 lớp.
+                      Đăng nhập tài khoản để xem xếp hạng thi đua trực tiếp của 45 Chi đoàn.
                     </p>
                     <Link href="/tasks">
                       <Button
@@ -1338,10 +1500,10 @@ export default function HomePage() {
               </div>
 
               <h3 className="text-sm font-black leading-snug">
-                Tuổi trẻ Trường THPT Thái Phiên
+                Trường THPT Thái Phiên – Hải Phòng
               </h3>
               <p className="text-xs text-sky-100/90 leading-relaxed">
-                Phát huy truyền thống hiếu học, nghĩa tình và năng động của ngôi trường mang tên nhà yêu nước Thái Phiên; tiên phong chuyển đổi số trong công tác Đoàn và phong trào thanh niên.
+                Phát huy truyền thống hiếu học, nghĩa tình và năng động của ngôi trường mang tên nhà yêu nước Thái Phiên; tiên phong chuyển đổi số trong giảng dạy và công tác Đoàn.
               </p>
 
               <div className="pt-2 border-t border-white/15 grid grid-cols-3 gap-2 text-center">
@@ -1364,7 +1526,6 @@ export default function HomePage() {
 
         {/* 4. TRIỂN LÃM ẢNH TƯ LIỆU NỀN XANH HẢI CẢNG SANG TRỌNG */}
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#001836] via-[#002855] to-[#003A70] text-white border border-amber-400/25 shadow-xl p-5 sm:p-7 space-y-4">
-          {/* Dải viền nhấn 3 màu bản sắc trên đỉnh khung triển lãm */}
           <div className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#C8102E] via-[#F59E0B] to-[#38BDF8]" />
 
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
