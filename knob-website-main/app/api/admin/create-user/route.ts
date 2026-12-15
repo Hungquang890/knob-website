@@ -4,11 +4,10 @@ import { createClient as createServerClient } from '@/lib/supabase/server'
 
 const ALLOWED_ROLES = [
   'admin',
-  'teacher',            // Giáo viên / Tổ chuyên môn
-  'youth_secretary',    // Bí thư Đoàn trường
-  'standing_committee', // Ban Thường vụ
-  'red_flag',           // Đội Cờ đỏ
-  'class_account',      // Tài khoản Lớp / Chi đoàn
+  'youth_secretary',
+  'standing_committee',
+  'red_flag',
+  'class_account',
 ]
 
 export async function POST(request: Request) {
@@ -39,7 +38,42 @@ export async function POST(request: Request) {
       )
     }
 
-    // 2. Khởi tạo Admin Client bằng Service Role Key
+    // 2. Chuẩn hóa dữ liệu đầu vào
+    const body = await request.json()
+    const username = String(body.username || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]/g, '')
+    const fullName = String(body.fullName || '').trim()
+    const password = String(body.password || '').trim()
+    const role = String(body.role || 'class_account').trim()
+
+    if (username.length < 2) {
+      return NextResponse.json(
+        { error: 'Tên đăng nhập phải có ít nhất 2 ký tự (chữ thường, số, không dấu).' },
+        { status: 400 }
+      )
+    }
+
+    if (password.length < 6) {
+      return NextResponse.json(
+        { error: 'Mật khẩu khởi tạo phải có tối thiểu 6 ký tự.' },
+        { status: 400 }
+      )
+    }
+
+    if (!ALLOWED_ROLES.includes(role)) {
+      return NextResponse.json({ error: 'Vai trò phân quyền không hợp lệ.' }, { status: 400 })
+    }
+
+    if (role === 'admin' && callerProfile.role !== 'admin') {
+      return NextResponse.json(
+        { error: 'Chỉ Quản trị viên Hệ thống (Admin) mới được phép tạo tài khoản Admin.' },
+        { status: 403 }
+      )
+    }
+
+    // 3. Khởi tạo Admin Client bằng Service Role Key
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
 
@@ -57,130 +91,75 @@ export async function POST(request: Request) {
       },
     })
 
-    // 3. Hỗ trợ cả gọi tạo lẻ (object) và tạo hàng loạt (mảng users)
-    const body = await request.json()
-    const isBulk = Array.isArray(body.users)
-    const usersList = isBulk ? body.users : [body]
-    const results = []
+    // Kiểm tra trùng username trong profiles trước khi gọi Auth
+    const { data: existingProfile } = await supabaseAdmin
+      .from('profiles')
+      .select('id')
+      .eq('username', username)
+      .maybeSingle()
 
-    for (const item of usersList) {
-      const username = String(item.username || '')
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]/g, '')
-      const fullName = String(item.fullName || item.full_name || '').trim()
-      const password = String(item.password || 'ThaiPhien@2026').trim()
-      const role = String(item.role || 'class_account').trim()
-      const department = item.department ? String(item.department).trim() : null
-      const className = item.className || item.class_name ? String(item.className || item.class_name).trim() : null
-
-      if (username.length < 2) {
-        const err = 'Tên đăng nhập phải có ít nhất 2 ký tự (chữ thường, số, không dấu).'
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 400 })
-        results.push({ username: username || 'Trống', success: false, error: err })
-        continue
-      }
-
-      if (password.length < 6) {
-        const err = 'Mật khẩu khởi tạo phải có tối thiểu 6 ký tự.'
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 400 })
-        results.push({ username, success: false, error: err })
-        continue
-      }
-
-      if (!ALLOWED_ROLES.includes(role)) {
-        const err = `Vai trò "${role}" không hợp lệ.`
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 400 })
-        results.push({ username, success: false, error: err })
-        continue
-      }
-
-      if (role === 'admin' && callerProfile.role !== 'admin') {
-        const err = 'Chỉ Quản trị viên Hệ thống (Admin) mới được phép tạo tài khoản Admin.'
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 403 })
-        results.push({ username, success: false, error: err })
-        continue
-      }
-
-      // Kiểm tra trùng username trong profiles
-      const { data: existingProfile } = await supabaseAdmin
-        .from('profiles')
-        .select('id')
-        .eq('username', username)
-        .maybeSingle()
-
-      if (existingProfile) {
-        const err = `Tên đăng nhập "${username}" đã tồn tại.`
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 400 })
-        results.push({ username, success: false, error: err })
-        continue
-      }
-
-      const internalEmail = `${username}@knob.local`
-      const displayFullName = fullName || username.toUpperCase()
-
-      // Tạo user trong Supabase Auth
-      const { data: authData, error: authError } =
-        await supabaseAdmin.auth.admin.createUser({
-          email: internalEmail,
-          password,
-          email_confirm: true,
-          user_metadata: {
-            username,
-            full_name: displayFullName,
-            role,
-          },
-        })
-
-      if (authError || !authData.user) {
-        const isDuplicate = authError?.message?.toLowerCase().includes('already been registered')
-        const err = isDuplicate
-          ? `Tài khoản "${username}" đã được đăng ký trước đó.`
-          : `Lỗi Supabase Auth: ${authError?.message || 'Không xác định'}`
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 400 })
-        results.push({ username, success: false, error: err })
-        continue
-      }
-
-      // Ghi thông tin vào public.profiles
-      const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
-        id: authData.user.id,
-        username,
-        full_name: displayFullName,
-        role,
-        department,
-        class_name: className,
-        must_change_password: isBulk, // Tài khoản tạo hàng loạt bắt buộc đổi pass lần đầu
-      })
-
-      if (profileError) {
-        await supabaseAdmin.auth.admin.deleteUser(authData.user.id)
-        const err = `Lỗi lưu hồ sơ người dùng: ${profileError.message}`
-        if (!isBulk) return NextResponse.json({ error: err }, { status: 500 })
-        results.push({ username, success: false, error: err })
-        continue
-      }
-
-      results.push({
-        id: authData.user.id,
-        username,
-        full_name: displayFullName,
-        role,
-        success: true,
-      })
+    if (existingProfile) {
+      return NextResponse.json(
+        { error: `Tên đăng nhập "${username}" đã tồn tại. Vui lòng chọn tên khác.` },
+        { status: 400 }
+      )
     }
 
-    // Trả về đúng format cũ nếu tạo lẻ, hoặc trả về danh sách kết quả nếu tạo hàng loạt
-    if (!isBulk) {
-      return NextResponse.json({
-        success: true,
-        user: results[0],
+    const internalEmail = `${username}@knob.local`
+    const displayFullName = fullName || username.toUpperCase()
+
+    // 4. Tạo user trong Supabase Auth
+    const { data: authData, error: authError } =
+      await supabaseAdmin.auth.admin.createUser({
+        email: internalEmail,
+        password,
+        email_confirm: true,
+        user_metadata: {
+          username,
+          full_name: displayFullName,
+          role,
+        },
       })
+
+    if (authError || !authData.user) {
+      const isDuplicate = authError?.message
+        ?.toLowerCase()
+        .includes('already been registered')
+      return NextResponse.json(
+        {
+          error: isDuplicate
+            ? `Email nội bộ "${internalEmail}" đã được đăng ký trước đó.`
+            : `Lỗi Supabase Auth: ${authError?.message || 'Không xác định'}`,
+        },
+        { status: 400 }
+      )
+    }
+
+    // 5. Ghi đè thông tin chuẩn vào bảng public.profiles
+    const { error: profileError } = await supabaseAdmin.from('profiles').upsert({
+      id: authData.user.id,
+      username,
+      full_name: displayFullName,
+      role,
+    })
+
+    if (profileError) {
+      // Rollback: xóa user bên Auth nếu lưu profile thất bại để tránh dữ liệu mồ côi
+      await supabaseAdmin.auth.admin.deleteUser(authData.user.id)
+      return NextResponse.json(
+        { error: `Lỗi lưu hồ sơ người dùng: ${profileError.message}` },
+        { status: 500 }
+      )
     }
 
     return NextResponse.json({
       success: true,
-      results,
+      user: {
+        id: authData.user.id,
+        username,
+        full_name: displayFullName,
+        role,
+      },
     })
   } catch (err: any) {
     return NextResponse.json(
