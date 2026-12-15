@@ -554,30 +554,8 @@ export default function HomePage() {
   }
 
   return (
-    <div className="relative min-h-screen pb-24 sm:pb-14 text-slate-900 bg-[#EBF1F8] overflow-x-hidden">
-      {/* LỚP NỀN NGHỆ THUẬT ĐA TẦNG: VẦNG SÁNG THƯƠNG HIỆU + GIẤY MỸ THUẬT CHẤM MẢNH */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0"
-        style={{
-          backgroundImage: `
-            radial-gradient(circle at 12% 8%, rgba(0, 84, 166, 0.11) 0%, transparent 42%),
-            radial-gradient(circle at 88% 14%, rgba(245, 158, 11, 0.12) 0%, transparent 38%),
-            radial-gradient(circle at 82% 72%, rgba(200, 16, 46, 0.06) 0%, transparent 45%),
-            linear-gradient(180deg, #F4F7FC 0%, #E9EFF7 55%, #E3ECF6 100%)
-          `,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0 opacity-60"
-        style={{
-          backgroundImage: 'radial-gradient(#94A3B8 0.75px, transparent 0.75px)',
-          backgroundSize: '22px 22px',
-        }}
-      />
-
-      <div className="relative z-10 container mx-auto max-w-6xl px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-5">
+    <div className="min-h-screen pb-24 sm:pb-14 text-slate-900 bg-slate-50/70">
+      <div className="container mx-auto max-w-6xl px-3.5 sm:px-6 pt-4 sm:pt-6 space-y-5">
         {/* 1. BÌA ẤN PHẨM ĐẶC TRƯNG THPT THÁI PHIÊN */}
         <section className="relative overflow-hidden rounded-3xl bg-[#002855] text-white shadow-xl border border-amber-400/30">
           {/* Ảnh toàn cảnh sân trường & cờ Tổ quốc */}
