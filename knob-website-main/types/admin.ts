@@ -42,6 +42,7 @@ export interface AdminPermissions {
   canDeleteContent: boolean
   canCreateTasks: boolean
   canRecordConduct: boolean
+  canExportRanking: boolean
   canCreateUsers: boolean
   canDeleteUsers: boolean
   canResetPasswords: boolean

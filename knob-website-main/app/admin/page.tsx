@@ -28,6 +28,7 @@ import {
 import { TabPosts } from '@/components/admin/TabPosts'
 import { TabTasks } from '@/components/admin/TabTasks'
 import { TabConduct } from '@/components/admin/TabConduct'
+import { TabRanking } from '@/components/admin/TabRanking'
 import { TabClasses } from '@/components/admin/TabClasses'
 import { TabDocuments } from '@/components/admin/TabDocuments'
 import { TabRoles } from '@/components/admin/TabRoles'
@@ -192,6 +193,7 @@ export default function AdminPage() {
       'standing_committee',
       'red_flag',
     ].includes(currentUserRole),
+    canExportRanking: ['admin', 'youth_secretary'].includes(currentUserRole),
     canCreateUsers: currentUserRole === 'admin',
     canDeleteUsers: currentUserRole === 'admin',
     canResetPasswords: currentUserRole === 'admin',
@@ -362,7 +364,7 @@ export default function AdminPage() {
           defaultValue={currentUserRole === 'red_flag' ? 'conduct' : 'posts'}
           className="w-full"
         >
-          <TabsList className="flex w-full overflow-x-auto sm:grid sm:grid-cols-6 !h-auto min-h-11 p-1.5 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xs gap-1.5 justify-start sm:justify-center">
+          <TabsList className="flex w-full overflow-x-auto sm:grid sm:grid-cols-7 !h-auto min-h-11 p-1.5 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xs gap-1.5 justify-start sm:justify-center">
             <TabsTrigger
               value="posts"
               className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
@@ -380,6 +382,12 @@ export default function AdminPage() {
               className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#C8102E] data-[state=active]:text-white rounded-xl whitespace-nowrap"
             >
               Nề nếp & Sao Đỏ
+            </TabsTrigger>
+            <TabsTrigger
+              value="ranking"
+              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-amber-600 data-[state=active]:text-white rounded-xl whitespace-nowrap"
+            >
+              Xếp hạng & Excel
             </TabsTrigger>
             <TabsTrigger
               value="classes"
@@ -434,6 +442,18 @@ export default function AdminPage() {
               permissions={permissions}
               onRefresh={fetchConductLogs}
               onMessage={setMessage}
+            />
+          </TabsContent>
+
+          <TabsContent value="ranking">
+            <TabRanking
+              classAccounts={classAccounts}
+              tasks={tasks}
+              allSubmissions={allSubmissions}
+              conductLogs={conductLogs}
+              allProfiles={allProfiles}
+              nowTimestamp={nowTimestamp}
+              canExportExcel={permissions.canExportRanking}
             />
           </TabsContent>
 
