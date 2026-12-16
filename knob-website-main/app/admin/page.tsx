@@ -14,6 +14,13 @@ import {
   KeyRound,
   ShieldCheck,
   Flame,
+  Bell,
+  ClipboardCheck,
+  Flag,
+  Trophy,
+  Users,
+  FolderOpen,
+  UserCog,
 } from 'lucide-react'
 import {
   UserRole,
@@ -364,48 +371,61 @@ export default function AdminPage() {
           defaultValue={currentUserRole === 'red_flag' ? 'conduct' : 'posts'}
           className="w-full"
         >
-          <TabsList className="flex w-full overflow-x-auto sm:grid sm:grid-cols-7 !h-auto min-h-11 p-1.5 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xs gap-1.5 justify-start sm:justify-center">
+          <TabsList className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 w-full !h-auto p-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-xs gap-1.5">
             <TabsTrigger
               value="posts"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Thông báo & Hỏa tốc
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              <span>Thông báo</span>
             </TabsTrigger>
+
             <TabsTrigger
               value="tasks"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Nhiệm vụ & Thi đua
+              <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+              <span>Nhiệm vụ</span>
             </TabsTrigger>
+
             <TabsTrigger
               value="conduct"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#C8102E] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#C8102E] data-[state=active]:!bg-[#C8102E] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Nề nếp & Sao Đỏ
+              <Flag className="w-3.5 h-3.5 shrink-0" />
+              <span>Sao Đỏ</span>
             </TabsTrigger>
+
             <TabsTrigger
               value="ranking"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-amber-600 data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-amber-700 data-[state=active]:!bg-amber-600 data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Xếp hạng & Excel
+              <Trophy className="w-3.5 h-3.5 shrink-0" />
+              <span>Xếp hạng</span>
             </TabsTrigger>
+
             <TabsTrigger
               value="classes"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Chi đoàn ({classAccounts.length || 45})
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>Chi đoàn ({classAccounts.length || 45})</span>
             </TabsTrigger>
+
             <TabsTrigger
               value="documents"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Kho tài liệu
+              <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Tài liệu</span>
             </TabsTrigger>
+
             <TabsTrigger
               value="roles"
-              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+              className="col-span-2 sm:col-span-2 lg:col-span-1 w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
-              Phân quyền & Nhân sự
+              <UserCog className="w-3.5 h-3.5 shrink-0" />
+              <span>Phân quyền</span>
             </TabsTrigger>
           </TabsList>
 
