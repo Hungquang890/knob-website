@@ -23,9 +23,11 @@ import {
   UserProfile,
   TaskItem,
   TaskSubmission,
+  ConductLog,
 } from '@/types/admin'
 import { TabPosts } from '@/components/admin/TabPosts'
 import { TabTasks } from '@/components/admin/TabTasks'
+import { TabConduct } from '@/components/admin/TabConduct'
 import { TabClasses } from '@/components/admin/TabClasses'
 import { TabDocuments } from '@/components/admin/TabDocuments'
 import { TabRoles } from '@/components/admin/TabRoles'
@@ -43,6 +45,7 @@ export default function AdminPage() {
   const [posts, setPosts] = useState<Post[]>([])
   const [tasks, setTasks] = useState<TaskItem[]>([])
   const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
+  const [conductLogs, setConductLogs] = useState<ConductLog[]>([])
   const [allProfiles, setAllProfiles] = useState<UserProfile[]>([])
   const [documents, setDocuments] = useState<DocumentItem[]>([])
 
@@ -83,6 +86,15 @@ export default function AdminPage() {
 
     const { data: subsData } = await supabase.from('task_submissions').select('*')
     if (subsData) setAllSubmissions(subsData as TaskSubmission[])
+  }, [supabase])
+
+  const fetchConductLogs = useCallback(async () => {
+    const { data } = await supabase
+      .from('conduct_logs')
+      .select('*')
+      .order('log_date', { ascending: false })
+      .order('created_at', { ascending: false })
+    if (data) setConductLogs(data as ConductLog[])
   }, [supabase])
 
   const fetchDocuments = useCallback(async () => {
@@ -151,6 +163,7 @@ export default function AdminPage() {
       fetchDocuments()
       fetchProfiles()
       fetchTasksAndSubmissions()
+      fetchConductLogs()
     }
 
     initAdmin()
@@ -161,6 +174,7 @@ export default function AdminPage() {
     fetchDocuments,
     fetchProfiles,
     fetchTasksAndSubmissions,
+    fetchConductLogs,
   ])
 
   const permissions = {
@@ -172,6 +186,12 @@ export default function AdminPage() {
     canCreateTasks: ['admin', 'youth_secretary', 'standing_committee'].includes(
       currentUserRole
     ),
+    canRecordConduct: [
+      'admin',
+      'youth_secretary',
+      'standing_committee',
+      'red_flag',
+    ].includes(currentUserRole),
     canCreateUsers: currentUserRole === 'admin',
     canDeleteUsers: currentUserRole === 'admin',
     canResetPasswords: currentUserRole === 'admin',
@@ -339,10 +359,10 @@ export default function AdminPage() {
         )}
 
         <Tabs
-          defaultValue={currentUserRole === 'red_flag' ? 'tasks' : 'posts'}
+          defaultValue={currentUserRole === 'red_flag' ? 'conduct' : 'posts'}
           className="w-full"
         >
-          <TabsList className="flex w-full overflow-x-auto sm:grid sm:grid-cols-5 !h-auto min-h-11 p-1.5 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xs gap-1.5 justify-start sm:justify-center">
+          <TabsList className="flex w-full overflow-x-auto sm:grid sm:grid-cols-6 !h-auto min-h-11 p-1.5 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl shadow-xs gap-1.5 justify-start sm:justify-center">
             <TabsTrigger
               value="posts"
               className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
@@ -354,6 +374,12 @@ export default function AdminPage() {
               className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#003A70] data-[state=active]:text-white rounded-xl whitespace-nowrap"
             >
               Nhiệm vụ & Thi đua
+            </TabsTrigger>
+            <TabsTrigger
+              value="conduct"
+              className="shrink-0 px-3 py-2 text-xs font-bold data-[state=active]:bg-[#C8102E] data-[state=active]:text-white rounded-xl whitespace-nowrap"
+            >
+              Nề nếp & Sao Đỏ
             </TabsTrigger>
             <TabsTrigger
               value="classes"
@@ -395,6 +421,18 @@ export default function AdminPage() {
               permissions={permissions}
               nowTimestamp={nowTimestamp}
               onRefresh={fetchTasksAndSubmissions}
+              onMessage={setMessage}
+            />
+          </TabsContent>
+
+          <TabsContent value="conduct">
+            <TabConduct
+              conductLogs={conductLogs}
+              classAccounts={classAccounts}
+              allProfiles={allProfiles}
+              currentUserId={currentUserId}
+              permissions={permissions}
+              onRefresh={fetchConductLogs}
               onMessage={setMessage}
             />
           </TabsContent>

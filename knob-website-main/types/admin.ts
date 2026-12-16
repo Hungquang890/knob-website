@@ -41,6 +41,7 @@ export interface AdminPermissions {
   canSendUrgent: boolean
   canDeleteContent: boolean
   canCreateTasks: boolean
+  canRecordConduct: boolean
   canCreateUsers: boolean
   canDeleteUsers: boolean
   canResetPasswords: boolean
@@ -106,4 +107,17 @@ export interface TaskSubmission {
   submitted_at: string
   status: 'on_time' | 'late'
   awarded_points: number
+}
+
+export interface ConductLog {
+  id: string
+  class_id: string
+  log_date: string
+  session: 'Sáng' | 'Chiều' | 'Truy bài'
+  log_type: 'minus' | 'plus'
+  category: string
+  description: string | null
+  points: number
+  recorded_by: string | null
+  created_at: string
 }
