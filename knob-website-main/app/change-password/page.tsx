@@ -127,33 +127,36 @@ export default function ChangePasswordPage() {
     >
       <div className="w-full max-w-md rounded-3xl overflow-hidden shadow-xl border border-slate-200/90 bg-white">
         {/* BÌA ĐẦU THẺ BẢN SẮC THPT THÁI PHIÊN 1960 (ẢNH CỔNG TRƯỜNG THỰC TẾ) */}
-        <div className="relative overflow-hidden bg-[#002855] text-white p-6 space-y-3">
+        <div className="relative overflow-hidden bg-[#001E42] text-white px-6 pt-6 pb-8 flex flex-col justify-between min-h-[188px]">
           <img
             src="/school/school-gate.jpg"
             alt="Cổng trường THPT Thái Phiên"
-            className="absolute inset-0 w-full h-full object-cover object-center opacity-40"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-85 scale-[1.02]"
           />
-          <div className="absolute inset-0 bg-gradient-to-br from-[#001E42]/92 via-[#003A70]/85 to-[#0054A6]/80" />
+          {/* Lớp phủ chuyển sắc: trên cùng hơi tối nhẹ để nổi badge, giữa trong hơn để thấy rõ ảnh, dưới đậm dần để chữ dễ đọc */}
+          <div className="absolute inset-0 bg-gradient-to-b from-[#001938]/75 via-[#002D5E]/45 to-[#001938]/90" />
 
-          <div className="relative flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white border border-red-400/40 shadow-xs">
-              <Flame className="w-3 h-3 text-amber-300 fill-amber-300" />
+          {/* Hàng trên: Căn đều 2 bên trên cùng một trục ngang */}
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white border border-red-400/50 shadow-sm">
+              <Flame className="w-3 h-3 text-amber-300 fill-amber-300 shrink-0" />
               <span>BẢO MẬT • THPT THÁI PHIÊN 1960</span>
             </span>
 
             {username && (
-              <span className="text-xs font-black px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 shadow-2xs">
+              <span className="inline-flex items-center justify-center text-xs font-black px-3 py-1 rounded-full bg-amber-400 text-slate-950 shadow-sm tracking-wide shrink-0">
                 {username}
               </span>
             )}
           </div>
 
-          <div className="relative space-y-1">
-            <h1 className="text-xl font-black tracking-tight flex items-center gap-2 drop-shadow-xs">
+          {/* Hàng dưới: Tiêu đề và mô tả có đổ bóng nhẹ để nổi bật trên nền ảnh rõ */}
+          <div className="relative z-10 mt-6 space-y-1.5">
+            <h1 className="text-xl sm:text-[22px] font-black tracking-tight flex items-center gap-2.5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">
               <KeyRound className="w-5 h-5 text-amber-300 shrink-0" />
               <span>Đổi mật khẩu tài khoản</span>
             </h1>
-            <p className="text-xs text-sky-100/95 leading-relaxed">
+            <p className="text-xs text-slate-100 leading-relaxed drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)]">
               Thay đổi mật khẩu mặc định để bảo vệ tài khoản Chi đoàn và thông tin thi đua của đơn vị.
             </p>
           </div>
