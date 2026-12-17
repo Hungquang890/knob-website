@@ -17,6 +17,7 @@ import {
   KeyRound,
   Menu,
   X,
+  Trophy,
 } from 'lucide-react'
 
 const ROLE_LABELS: Record<string, string> = {
@@ -110,6 +111,8 @@ export default function Navbar() {
     'red_flag',
   ].includes(userRole || '')
 
+  const isClassAccount = Boolean(userEmail) && userRole === 'class_account'
+
   const navItems = [
     {
       href: '/',
@@ -129,6 +132,16 @@ export default function Navbar() {
       icon: FileText,
       active: pathname?.startsWith('/documents'),
     },
+    ...(isClassAccount
+      ? [
+          {
+            href: '/chi-doan',
+            label: 'Thi đua lớp',
+            icon: Trophy,
+            active: pathname?.startsWith('/chi-doan'),
+          },
+        ]
+      : []),
     ...(canAccessAdmin
       ? [
           {
@@ -394,7 +407,7 @@ export default function Navbar() {
             )
           })}
 
-          {!canAccessAdmin && (
+          {!canAccessAdmin && !isClassAccount && (
             <Link
               href={userEmail ? '/change-password' : '/login'}
               onClick={() => setMobileMenuOpen(false)}

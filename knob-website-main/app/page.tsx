@@ -340,38 +340,51 @@ export default function HomePage() {
       setPosts(postsData as Post[])
     }
 
-    // Lấy dữ liệu Bảng vàng Top 5 Chi đoàn (nếu có quyền đọc)
+    // Lấy dữ liệu Bảng vàng Top 5 Chi đoàn (Đồng bộ Điểm gốc 100 + Nhiệm vụ + Nề nếp Sao Đỏ)
     try {
-      const [{ data: classesData }, { data: tasksData }, { data: subsData }] =
-        await Promise.all([
-          supabase
-            .from('profiles')
-            .select('id, username')
-            .eq('role', 'class_account'),
-          supabase.from('tasks').select('id, deadline, missing_penalty'),
-          supabase.from('task_submissions').select('task_id, user_id, awarded_points'),
-        ])
+      const [
+        { data: classesData },
+        { data: tasksData },
+        { data: subsData },
+        { data: conductData },
+      ] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('id, username')
+          .eq('role', 'class_account'),
+        supabase.from('tasks').select('id, deadline, missing_penalty'),
+        supabase.from('task_submissions').select('task_id, user_id, awarded_points'),
+        supabase.from('conduct_logs').select('class_id, points'),
+      ])
 
       if (classesData && classesData.length > 0 && tasksData) {
         const currentMs = Date.now()
+        const BASE_SCORE = 100
         const ranked = classesData
           .map((cls: any) => {
-            let score = 0
+            let taskPoints = 0
             tasksData.forEach((task: any) => {
               const sub = subsData?.find(
                 (s: any) => s.task_id === task.id && s.user_id === cls.id
               )
               const overdue = new Date(task.deadline).getTime() < currentMs
               if (sub) {
-                score += Number(sub.awarded_points || 0)
+                taskPoints += Number(sub.awarded_points || 0)
               } else if (overdue) {
-                score -= Number(task.missing_penalty || 0)
+                taskPoints -= Math.abs(Number(task.missing_penalty || 0))
               }
             })
+
+            const conductPoints = conductData
+              ? conductData
+                  .filter((l: any) => l.class_id === cls.id)
+                  .reduce((sum: number, item: any) => sum + Number(item.points || 0), 0)
+              : 0
+
             return {
               id: cls.id,
               username: cls.username,
-              score,
+              score: BASE_SCORE + taskPoints + conductPoints,
             }
           })
           .sort((a, b) => b.score - a.score)
@@ -549,6 +562,8 @@ export default function HomePage() {
     userRole === 'standing_committee' ||
     userRole === 'red_flag'
 
+  const isClassAccount = Boolean(userId) && userRole === 'class_account'
+
   const toggleExpand = (id: string) => {
     setExpandedPostIds((prev) => ({ ...prev, [id]: !prev[id] }))
   }
@@ -650,6 +665,18 @@ export default function HomePage() {
                         >
                           <LayoutDashboard className="w-3.5 h-3.5" />
                           <span>Trạm Quản trị Đoàn</span>
+                        </Button>
+                      </Link>
+                    )}
+
+                    {isClassAccount && (
+                      <Link href="/chi-doan">
+                        <Button
+                          size="sm"
+                          className="bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs gap-1.5 shadow-md rounded-xl"
+                        >
+                          <Trophy className="w-3.5 h-3.5" />
+                          <span>Sổ điểm Thi đua lớp</span>
                         </Button>
                       </Link>
                     )}
@@ -1214,6 +1241,28 @@ export default function HomePage() {
               </div>
 
               <div className="grid grid-cols-1 gap-2">
+                {isClassAccount && (
+                  <Link
+                    href="/chi-doan"
+                    className="group flex items-center justify-between p-3 rounded-xl bg-amber-50/90 hover:bg-amber-100/90 border border-amber-300/80 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0">
+                        <Trophy className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs font-extrabold text-slate-900">
+                          Sổ điểm Thi đua & Sao Đỏ
+                        </p>
+                        <p className="text-[11px] text-amber-800">
+                          Xem thứ hạng & chi tiết lỗi lớp mình
+                        </p>
+                      </div>
+                    </div>
+                    <ArrowUpRight className="w-4 h-4 text-amber-700 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
+                  </Link>
+                )}
+
                 <Link
                   href="/tasks"
                   className="group flex items-center justify-between p-3 rounded-xl bg-sky-50/80 hover:bg-sky-100/90 border border-sky-200/70 transition-colors"
@@ -1288,7 +1337,7 @@ export default function HomePage() {
                   </h3>
                 </div>
                 <Link
-                  href="/tasks"
+                  href={isClassAccount ? '/chi-doan' : isManager ? '/admin' : '/tasks'}
                   className="text-[11px] font-semibold text-amber-300 hover:underline"
                 >
                   Chi tiết →
@@ -1323,10 +1372,10 @@ export default function HomePage() {
                         </div>
                         <span
                           className={`text-xs font-black ${
-                            cls.score < 0 ? 'text-[#C8102E]' : 'text-emerald-700'
+                            cls.score < 100 ? 'text-[#C8102E]' : 'text-emerald-700'
                           }`}
                         >
-                          {cls.score > 0 ? `+${cls.score}` : cls.score} đ
+                          {cls.score} đ
                         </span>
                       </div>
                     ))}
