@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
-import webpush from 'web-push'
+import * as webpush from 'web-push'
 
 // Khởi tạo Supabase Admin bằng service_role key để đọc toàn bộ push_subscriptions
 const supabaseAdmin = createClient(
