@@ -4,19 +4,21 @@
   "description": "Cổng thông tin chỉ đạo, thông báo hỏa tốc và nhiệm vụ Đoàn Thanh niên THPT Thái Phiên",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#2563eb",
+  "background_color": "#001F42",
+  "theme_color": "#003A70",
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "/logo-thai-phien.png",
       "sizes": "192x192",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/icon-512.png",
+      "src": "/logo-thai-phien.png",
       "sizes": "512x512",
-      "type": "image/png"
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }

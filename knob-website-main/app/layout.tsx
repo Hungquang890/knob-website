@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import Link from 'next/link'
 import './globals.css'
@@ -7,10 +7,27 @@ import { Flame, MapPin, Mail, ShieldCheck, Compass, ChevronRight } from 'lucide-
 
 const inter = Inter({ subsets: ['latin', 'vietnamese'] })
 
+export const viewport: Viewport = {
+  themeColor: '#003A70',
+  width: 'device-width',
+  initialScale: 1,
+}
+
 export const metadata: Metadata = {
   title: 'Văn học Điện tử Đoàn Thanh niên | Trường THPT Thái Phiên',
   description:
     'Hệ thống ban hành văn bản chỉ đạo, thông báo hỏa tốc và quản lý thi đua Đoàn TNCS Hồ Chí Minh trường THPT Thái Phiên (Thành lập năm 1960)',
+  manifest: '/manifest.json',
+  applicationName: 'ĐTN Thái Phiên',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'ĐTN Thái Phiên',
+  },
+  icons: {
+    icon: '/logo-thai-phien.png',
+    apple: '/logo-thai-phien.png',
+  },
 }
 
 export default function RootLayout({
