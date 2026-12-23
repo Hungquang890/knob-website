@@ -371,10 +371,11 @@ export default function AdminPage() {
           defaultValue={currentUserRole === 'red_flag' ? 'conduct' : 'posts'}
           className="w-full"
         >
-          <TabsList className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 w-full !h-auto p-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-xs gap-1.5">
+          {/* THANH TAB TRƯỢT NGANG TRÊN ĐIỆN THOẠI, DÀN 7 CỘT TRÊN MÁY TÍNH */}
+          <TabsList className="flex items-center justify-start overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-7 w-full !h-auto p-1.5 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-xs gap-1.5">
             <TabsTrigger
               value="posts"
-              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <Bell className="w-3.5 h-3.5 shrink-0" />
               <span>Thông báo</span>
@@ -382,7 +383,7 @@ export default function AdminPage() {
 
             <TabsTrigger
               value="tasks"
-              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
               <span>Nhiệm vụ</span>
@@ -390,7 +391,7 @@ export default function AdminPage() {
 
             <TabsTrigger
               value="conduct"
-              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#C8102E] data-[state=active]:!bg-[#C8102E] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#C8102E] data-[state=active]:!bg-[#C8102E] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <Flag className="w-3.5 h-3.5 shrink-0" />
               <span>Sao Đỏ</span>
@@ -398,7 +399,7 @@ export default function AdminPage() {
 
             <TabsTrigger
               value="ranking"
-              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-amber-700 data-[state=active]:!bg-amber-600 data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-amber-700 data-[state=active]:!bg-amber-600 data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <Trophy className="w-3.5 h-3.5 shrink-0" />
               <span>Xếp hạng</span>
@@ -406,7 +407,7 @@ export default function AdminPage() {
 
             <TabsTrigger
               value="classes"
-              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
               <span>Chi đoàn ({classAccounts.length || 45})</span>
@@ -414,7 +415,7 @@ export default function AdminPage() {
 
             <TabsTrigger
               value="documents"
-              className="w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span>Tài liệu</span>
@@ -422,7 +423,7 @@ export default function AdminPage() {
 
             <TabsTrigger
               value="roles"
-              className="col-span-2 sm:col-span-2 lg:col-span-1 w-full justify-center gap-1.5 px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
+              className="shrink-0 whitespace-nowrap lg:w-full justify-center gap-1.5 px-3.5 lg:px-2.5 py-2.5 text-xs font-bold text-slate-600 hover:text-[#003A70] data-[state=active]:!bg-[#003A70] data-[state=active]:!text-white data-[state=active]:shadow-xs rounded-xl transition-all"
             >
               <UserCog className="w-3.5 h-3.5 shrink-0" />
               <span>Phân quyền</span>
