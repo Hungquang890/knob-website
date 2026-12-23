@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -286,7 +286,7 @@ export default function DocumentsPage() {
           <div className="absolute inset-0 bg-gradient-to-br from-[#001836]/82 via-[#002E63]/68 to-[#004A8F]/62" />
           <div className="absolute inset-y-0 left-0 w-1.5 sm:w-2 bg-gradient-to-b from-[#C8102E] via-[#F59E0B] to-[#0054A6]" />
 
-          <div className="relative p-5 sm:p-7 pl-6 sm:pl-9 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="relative z-10 p-5 sm:p-7 pl-6 sm:pl-9 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
             <div className="space-y-2.5 max-w-2xl">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C8102E] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white border border-red-400/40 shadow-xs">
@@ -313,13 +313,7 @@ export default function DocumentsPage() {
               {userId && canUploadDoc && (
                 <div className="pt-1">
                   <Dialog open={openUpload} onOpenChange={setOpenUpload}>
-                    <DialogTrigger
-                      className={buttonVariants({
-                        size: 'sm',
-                        className:
-                          'bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs gap-1.5 shadow-md rounded-xl cursor-pointer',
-                      })}
-                    >
+                    <DialogTrigger className="inline-flex items-center justify-center h-9 px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs gap-1.5 shadow-md rounded-xl cursor-pointer transition-colors">
                       <Plus className="w-4 h-4" />
                       <span>Đăng tài liệu / Học liệu mới</span>
                     </DialogTrigger>
