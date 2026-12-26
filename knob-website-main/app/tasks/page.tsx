@@ -174,7 +174,12 @@ export default function TasksPage() {
               onTimeCount,
             }
           })
-          .sort((a, b) => b.score - a.score)
+          .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score
+            return (a.username || '').localeCompare(b.username || '', undefined, {
+              numeric: true,
+            })
+          })
 
         setLeaderboard(ranked)
       }
