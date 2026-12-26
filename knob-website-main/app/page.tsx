@@ -351,7 +351,8 @@ export default function HomePage() {
         supabase
           .from('profiles')
           .select('id, username')
-          .eq('role', 'class_account'),
+          .eq('role', 'class_account')
+          .order('username', { ascending: true }),
         supabase.from('tasks').select('id, deadline, missing_penalty'),
         supabase.from('task_submissions').select('task_id, user_id, awarded_points'),
         supabase.from('conduct_logs').select('class_id, points'),
@@ -387,7 +388,12 @@ export default function HomePage() {
               score: BASE_SCORE + taskPoints + conductPoints,
             }
           })
-          .sort((a, b) => b.score - a.score)
+          .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score
+            return (a.username || '').localeCompare(b.username || '', undefined, {
+              numeric: true,
+            })
+          })
           .slice(0, 5)
 
         setTopClasses(ranked)
